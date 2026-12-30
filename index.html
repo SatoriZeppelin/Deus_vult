@@ -24,11 +24,17 @@ dialog{width:min(400px,92%);padding:32px}dialog::backdrop{background:#12091099;b
 @media(max-aspect-ratio:4/5){#home{padding-right:7vw}nav{padding-top:16vh;gap:3vh}nav button{font-size:clamp(21px,6vw,32px)}#box{width:92%;left:4%;bottom:4%;min-height:30%}}
 @media(max-height:480px){#home{padding-block:4vh}nav{gap:2vh}#box{bottom:3%;padding:18px 4% 25px;font-size:16px}#cue{bottom:4px}header{padding:1vh 3vw}}
 </style>
+<link rel="stylesheet" href="atlas.css">
+<script defer src="geography.js"></script>
+<script defer src="realms.js"></script>
+<script defer src="placeNames.js"></script>
+<script defer src="atlas.js"></script>
 <main>
 <section id="home">
 <h1>Deus_vult</h1>
 <nav aria-label="主菜单">
 <button id="start">开始新游戏</button>
+<button id="atlas-open">地图生成（测试）</button>
 <button id="resume">继续游戏</button>
 <button id="saves">存档界面</button>
 <button id="settings">设置界面</button>
@@ -37,6 +43,40 @@ dialog{width:min(400px,92%);padding:32px}dialog::backdrop{background:#12091099;b
 <section id="game" hidden>
 <header><button id="options">设置</button><button id="back">返回标题</button></header>
 <div id="box" role="button" tabindex="0" aria-label="推进对话"><b id="speaker"></b><span id="text"></span><span id="cue"></span></div>
+</section>
+<section id="atlas" hidden aria-label="地图生成测试">
+ <div class="tools">
+  <button id="atlas-back">‹ 返回标题</button>
+  <strong>世界图志</strong>
+  <div id="layers"><button>地形</button><button>文化</button><button>气候</button><button>政治</button></div>
+  <form id="seeds"><label>种子 <input id="seed" value="1736" maxlength="32" required></label><button>生成</button><button type="button" id="shuffle">随机生成</button></form>
+ </div>
+ <div id="climateControls">
+  <label>地图大小<select id="mapSize">
+   <option value="64x38">小型 64×38</option>
+   <option value="96x56">标准 96×56</option>
+   <option value="144x84">大型 144×84</option>
+   <option selected value="192x112">巨型 192×112</option>
+   <option value="264x154">超巨型 264×154</option>
+  </select></label>
+  <label>海洋占比<select id="sea"><option value="0.60">60%</option><option selected value="0.71">71%</option><option value="0.80">80%</option></select></label>
+  <label>气温<select id="heat"><option value="-8">寒冷</option><option selected value="0">标准</option><option value="8">炎热</option></select></label>
+  <label>降水<select id="rain"><option value="0.55">干燥</option><option selected value="1">标准</option><option value="1.65">湿润</option></select></label>
+ </div>
+ <div id="chart">
+  <canvas aria-label="六边形地图，可拖动、滚轮缩放、点击查看聚落与文化"></canvas>
+  <div id="levels"><div id="zoomSteps" aria-label="地图缩放"><button>1×</button><button>2.5×</button><button>6×</button></div><div id="namesMode" aria-label="地名译法"><button aria-pressed="true">意译</button><button aria-pressed="false">音译</button></div></div>
+  <details id="mapKey" open><summary>图例与图层</summary>
+   <div id="overlays">
+    <label><input type="checkbox" checked id="roads">┄ 道路</label><label><input type="checkbox" checked id="rivers">≈ 河流</label>
+    <label><input type="checkbox" checked id="capitals">★ 首都</label><label><input type="checkbox" checked id="realmNames">政权名</label>
+    <label><input type="checkbox" checked id="cities">◆ 城市</label><label><input type="checkbox" checked id="towns">■ 城镇</label>
+    <label><input type="checkbox" checked id="villages">● 村庄</label><label><input type="checkbox" checked id="labels">文 地名</label>
+   </div><div id="legend"></div>
+  </details>
+  <div id="zoom"><button aria-label="放大">＋</button><output id="ratio"></output><button aria-label="缩小">−</button><button>全图</button></div>
+ </div>
+ <div id="readout"><span id="inspect"></span><span id="stats"></span></div>
 </section>
 </main>
 <dialog aria-labelledby="heading"><h2 id="heading"></h2><button id="close" aria-label="关闭">×</button>
@@ -69,7 +109,7 @@ function play(n){
  home.hidden=true;game.hidden=false;
  const [name,line]=lines[n];
  $('#speaker').textContent=name;$('#cue').textContent='';$('#text').textContent='';
- const delay=Number($('select').value);let pos=0;
+ const delay=Number($('#speed select').value);let pos=0;
  if(!delay)return finish();
  timer=setInterval(()=>{if(++pos>=line.length)finish();else $('#text').textContent=line.slice(0,pos)},delay);
 }

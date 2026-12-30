@@ -1,0 +1,48 @@
+#home nav{padding-top:0;gap:min(3vh,30px)}
+#home nav button{font-size:clamp(16px,min(4.5vh,6vw),52px)}
+#atlas{height:100%;display:flex;flex-direction:column;background:#18242a;color:#f4dfb4;font:15px Georgia,'Songti SC',serif}
+#atlas .tools,#readout{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 16px;background:linear-gradient(#322523,#20181a);border-block:3px double #b58b51}
+#atlas strong{letter-spacing:5px;font-size:21px}
+#atlas button,#seed{border:1px solid #997348;padding:8px 12px;background:#291d1c;color:#fae7be;font:inherit}
+#atlas button:hover,#atlas button[aria-pressed=true]{background:#843e35;color:#fff2c8;border-color:#ffda93;box-shadow:inset 0 0 10px #37100d}
+#layers,#seeds,#levels,#zoom{display:flex;align-items:center}
+#seed{width:8em;background:#171315}
+#chart{position:relative;flex:1;overflow:hidden;background:radial-gradient(ellipse,#487680,#203f50);box-shadow:inset 0 0 40px #0d212c}
+#chart canvas{width:100%;height:100%;position:absolute;cursor:grab;touch-action:none}
+#chart canvas:active{cursor:grabbing}
+#levels,#legend,#zoom{position:absolute;box-shadow:0 3px 10px #10151b66}
+#levels{left:50%;transform:translateX(-50%);top:12px;white-space:nowrap}
+#zoom{right:12px;bottom:12px;flex-direction:column;align-items:stretch}
+#legend{bottom:12px;left:12px;display:flex;gap:6px 12px;flex-wrap:wrap;max-width:calc(100% - 95px);border:1px solid #ba985f;padding:8px 12px;background:#211a19e8;font-size:13px;pointer-events:none}
+#legend span{white-space:nowrap}#legend i{display:inline-block;width:11px;height:11px;margin-right:5px;border:1px solid #ffeccc77}
+#readout{font-size:14px;min-height:46px}#stats{color:#ceae7b}
+@media(max-width:850px){#atlas strong{display:none}#atlas .tools,#readout{padding:6px 8px;font-size:13px}#atlas button,#seed{padding:7px 9px}}
+@media(max-width:620px){#seeds{width:100%;justify-content:center}#stats{display:none}#legend{font-size:11px;padding:5px;gap:4px 7px}#levels{font-size:13px}#readout{min-height:48px}}
+#ratio{background:#20181a;text-align:center;padding:5px;font:13px Georgia,serif}
+#levels button{min-width:56px}
+#readout{line-height:1.5}
+#stats{display:block;font-size:12px}
+#legend b{display:block;width:100%;font-weight:normal;color:#ffdf98;word-spacing:6px}
+#climateControls{display:flex;justify-content:center;gap:clamp(4px,3vw,32px);padding:6px;background:#202729;font-size:13px}
+#climateControls select{margin-left:4px;padding:4px;background:#13191a;color:#f5dfb6;border:1px solid #94784e;border-radius:2px}
+#chart{background:radial-gradient(ellipse,#254e62,#102739)}
+#inspect{white-space:pre-line}
+#legend{max-width:min(440px,calc(100% - 95px))}
+@media(max-width:390px){#climateControls{font-size:12px}#climateControls select{padding:2px;margin:0}}
+@media(max-height:520px){#legend{display:none}#atlas .tools{padding:2px}#climateControls{padding:2px}}
+#atlas .tools,#atlas #readout,#mapKey{color:#f5ebce;background:linear-gradient(145deg,#364136,#1d2723);border:1px solid #af966b;box-shadow:0 3px 14px #08130d55}
+#atlas button,#atlas input,#atlas select,#atlas #ratio{background:#202b26;border-color:#827451;color:#efe3c3;border-radius:4px}
+#atlas button:hover,#atlas button[aria-pressed=true]{background:#715632;border-color:#e2bb72;box-shadow:inset 0 0 8px #3a2d20}
+#mapKey{position:absolute;bottom:12px;left:12px;border-radius:8px;font-size:13px;max-height:calc(100% - 65px);overflow:auto}
+#mapKey summary{padding:9px 12px;cursor:pointer;color:#ffdf99;letter-spacing:1px}
+#overlays,#mapKey #legend{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;padding:9px 12px;border:0;border-top:1px solid #ac936766}
+#overlays label{cursor:pointer;white-space:nowrap}#overlays input{accent-color:#ae8542;vertical-align:middle;margin:0 5px 0 0}
+#mapKey #legend{position:static;max-width:none;background:none;box-shadow:none;color:#dfd8bf}
+#mapKey i{border-radius:3px}
+#atlas #readout{border-radius:6px;margin:4px 6px}
+@media(max-width:700px){#mapKey{font-size:12px;bottom:8px;left:8px}#mapKey summary{padding:8px}}
+#climateControls{flex-wrap:wrap;row-gap:6px}
+#climateControls label{white-space:nowrap}
+@media(max-width:560px){#climateControls{display:grid;grid-template-columns:auto auto;justify-content:space-evenly}#climateControls label{display:flex;align-items:center;justify-content:space-between}}
+#levels{gap:10px;box-shadow:none}#zoomSteps,#namesMode{display:flex;box-shadow:0 3px 10px #10151b66}
+@media(max-width:360px){#levels button{min-width:0;padding:7px 8px}}
