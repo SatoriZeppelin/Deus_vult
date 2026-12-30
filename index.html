@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deus_vult</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#160e0b;color:#fff6df;font-family:Georgia,SimSun,serif}button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}button:disabled{opacity:.46;cursor:default}button:enabled:hover,button:focus-visible{color:#ffe099}button:focus-visible{outline:1px solid currentColor;outline-offset:4px}
+main{position:relative;height:100dvh;min-height:320px;overflow:hidden}
+#home{height:100%;display:flex;align-items:flex-end;flex-direction:column;padding:6vh 5vw 8vh;text-shadow:0 2px 10px #160804}
+#home:after{content:'';position:absolute;inset:1.8vmin;border:1px solid #ffebb19c;outline:1px solid #50361152;outline-offset:3px;pointer-events:none}
+h1{margin:0;text-align:right;font:italic bold clamp(38px,8vmin,90px)/1.15 'Palatino Linotype',Georgia,serif;color:#fff4d4;letter-spacing:.02em}
+nav{flex:1;display:flex;flex-direction:column;justify-content:center;align-items:flex-end;gap:clamp(8px,3.3vh,38px)}
+nav button{position:relative;padding:0 0 .42em .8em;font:clamp(20px,4.6vmin,52px)/1.3 'KaiTi','STKaiti',serif;letter-spacing:.1em;text-shadow:0 2px 8px #160804;transition:transform .22s,color .2s}
+nav button:after{content:'';position:absolute;inset:auto 0 0;height:2px;background:linear-gradient(90deg,transparent,#ffe6a7)}
+nav button:enabled:hover{transform:translateX(-.3em)}nav button:enabled:hover:before,nav button:focus-visible:before{content:'✦';position:absolute;left:-.55em}
+#game{height:100%;cursor:pointer}
+header{display:flex;justify-content:flex-end;gap:1em;padding:3vh 4vw;text-shadow:0 1px 4px black}header button{text-shadow:inherit;padding:8px}
+#box,dialog{background:linear-gradient(115deg,#25141af5,#110d13ee);border:1px solid #c6a367;outline:1px solid #c6a36799;outline-offset:-6px;box-shadow:0 10px 40px #0006;color:#fff5e1}
+#box{position:absolute;bottom:5%;left:6%;width:88%;min-height:26%;padding:clamp(28px,5vh,60px) 5% 36px;font-size:clamp(18px,2.9vmin,32px);line-height:1.8;letter-spacing:.05em}
+#speaker{position:absolute;top:0;transform:translateY(-50%);padding:0 1.5em;background:#60232a;border:3px double #d4b175;color:#ffe4a4}
+#cue{position:absolute;bottom:10px;right:4%;color:#ebc678;font-size:.8em}
+dialog{width:min(400px,92%);padding:32px}dialog::backdrop{background:#12091099;backdrop-filter:blur(5px)}dialog h2{margin:0 0 24px;color:#f6d699}dialog button{padding:10px}#close{position:absolute;right:16px;top:14px;font-size:24px}select{padding:6px;margin-left:16px}#load{display:block;text-align:left;line-height:1.7}
+[hidden]{display:none!important}
+@media(max-aspect-ratio:4/5){#home{padding-right:7vw}nav{padding-top:16vh;gap:3vh}nav button{font-size:clamp(21px,6vw,32px)}#box{width:92%;left:4%;bottom:4%;min-height:30%}}
+@media(max-height:480px){#home{padding-block:4vh}nav{gap:2vh}#box{bottom:3%;padding:18px 4% 25px;font-size:16px}#cue{bottom:4px}header{padding:1vh 3vw}}
+</style>
+<main>
+<section id="home">
+<h1>Deus_vult</h1>
+<nav aria-label="主菜单">
+<button id="start">开始新游戏</button>
+<button id="resume">继续游戏</button>
+<button id="saves">存档界面</button>
+<button id="settings">设置界面</button>
+</nav>
+</section>
+<section id="game" hidden>
+<header><button id="options">设置</button><button id="back">返回标题</button></header>
+<div id="box" role="button" tabindex="0" aria-label="推进对话"><b id="speaker"></b><span id="text"></span><span id="cue"></span></div>
+</section>
+</main>
+<dialog aria-labelledby="heading"><h2 id="heading"></h2><button id="close" aria-label="关闭">×</button>
+<button id="load"></button>
+<label id="speed">文字速度<select><option value="65">慢速</option><option value="32" selected>常速</option><option value="12">快速</option><option value="0">即时</option></select></label>
+</dialog>
+<script>
+const lines=[
+ ['旁白','暮色透过高窗，落在那封没有署名的信上。暗红的火漆里，压着皇室的双鹰。'],
+ ['欧西塔娜','“先别拆。送信的人还在门外吗？”'],
+ ['我','“已经走了。怎么了？”'],
+ ['旁白','欧西塔娜把信翻过来。收信人一栏，墨迹还没有干。'],
+ ['欧西塔娜','“这个名字……我只在父亲的墓碑上见过。”']
+];
+const $=s=>document.querySelector(s),home=$('#home'),game=$('#game'),modal=$('dialog');
+const key='Deus_vult.opening.v1';
+let saved=null,index=0,timer=null;
+try{const n=JSON.parse(localStorage.getItem(key));if(Number.isInteger(n)&&lines[n])saved=n}catch{}
+function title(){
+ clearInterval(timer);timer=null;game.hidden=true;home.hidden=false;
+ $('#resume').disabled=saved===null;
+}
+function finish(){
+ clearInterval(timer);timer=null;$('#text').textContent=lines[index][1];
+ $('#cue').textContent=index===lines.length-1?'序章完 · 返回标题':'◆';
+}
+function play(n){
+ clearInterval(timer);index=saved=n;
+ try{localStorage.setItem(key,JSON.stringify(n))}catch{}
+ home.hidden=true;game.hidden=false;
+ const [name,line]=lines[n];
+ $('#speaker').textContent=name;$('#cue').textContent='';$('#text').textContent='';
+ const delay=Number($('select').value);let pos=0;
+ if(!delay)return finish();
+ timer=setInterval(()=>{if(++pos>=line.length)finish();else $('#text').textContent=line.slice(0,pos)},delay);
+}
+function advance(){if(timer)finish();else if(index+1<lines.length)play(index+1);else title()}
+function panel(save){
+ $('#heading').textContent=save?'存档界面':'设置界面';$('#speed').hidden=save;
+ const load=$('#load');load.hidden=!save;load.disabled=saved===null;
+ load.textContent=saved===null?'暂无存档':'自动存档 · '+lines[saved][0]+' — '+lines[saved][1];
+ modal.showModal();
+}
+$('#start').onclick=()=>play(0);$('#resume').onclick=()=>play(saved);
+$('#back').onclick=title;$('#settings').onclick=$('#options').onclick=()=>panel(false);
+$('#saves').onclick=()=>panel(true);$('#close').onclick=()=>modal.close();
+$('#load').onclick=()=>{modal.close();play(saved)};
+game.onclick=e=>{if(!e.target.closest('header'))advance()};
+document.onkeydown=e=>{
+ if(game.hidden||modal.open||e.repeat||e.target.closest('button'))return;
+ if(['Enter',' '].includes(e.key)){e.preventDefault();advance()}
+};
+title();
+</script>
+</html>
