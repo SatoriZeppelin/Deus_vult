@@ -8,8 +8,8 @@
 #layers,#seeds,#levels,#zoom{display:flex;align-items:center}
 #seed{width:8em;background:#171315}
 #chart{position:relative;flex:1;overflow:hidden;background:radial-gradient(ellipse,#487680,#203f50);box-shadow:inset 0 0 40px #0d212c}
-#chart canvas{width:100%;height:100%;position:absolute;cursor:grab;touch-action:none}
-#chart canvas:active{cursor:grabbing}
+#chart>canvas{width:100%;height:100%;position:absolute;cursor:grab;touch-action:none}
+#chart>canvas:active{cursor:grabbing}
 #levels,#legend,#zoom{position:absolute;box-shadow:0 3px 10px #10151b66}
 #levels{left:50%;transform:translateX(-50%);top:12px;white-space:nowrap}
 #zoom{right:12px;bottom:12px;flex-direction:column;align-items:stretch}
@@ -37,6 +37,7 @@
 #mapKey summary{padding:9px 12px;cursor:pointer;color:#ffdf99;letter-spacing:1px}
 #overlays,#mapKey #legend{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;padding:9px 12px;border:0;border-top:1px solid #ac936766}
 #overlays label{cursor:pointer;white-space:nowrap}#overlays input{accent-color:#ae8542;vertical-align:middle;margin:0 5px 0 0}
+#overlays canvas[data-kind]{width:18px;height:18px;vertical-align:middle;pointer-events:none}
 #mapKey #legend{position:static;max-width:none;background:none;box-shadow:none;color:#dfd8bf}
 #mapKey i{border-radius:3px}
 #atlas #readout{border-radius:6px;margin:4px 6px}

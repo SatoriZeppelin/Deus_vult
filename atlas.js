@@ -21,7 +21,25 @@ const historical=()=>layer===1&&era!==12;
 const snapshot=()=>cultures.frames[era];
 const localMix=c=>era===12?c.cultureMix:cultureCell(snapshot(),c).mix;
 let cultures=[];
-const kinds=['城市','城镇','村庄','城堡'],marks=['◆','■','●'],steps=[1,2.5,6];
+const kinds=['城市','城镇','村庄','城堡'],steps=[1,2.5,6];
+// Shared 16-unit silhouettes for the map and overlay key, in settlement rank order.
+const siteIcons=[
+ 'M1 15V7L3.5 4L5.5 6V4L8 1L10.5 4V6L12.5 4L15 7V15Z',
+ 'M1 15V8L5 4L8 7L11 4L15 8V15Z',
+ 'M2 15V8L8 2L14 8V15Z',
+ 'M2 15V2H5V5H6.5V2H9.5V5H11V2H14V15Z'
+].map(d=>new Path2D(d));
+const doorway=new Path2D('M6.5 15V12Q8 9 9.5 12V15Z');
+function drawSite(g,kind,x,y,size,color){
+ const icon=siteIcons[kind];
+ g.save();g.translate(x,y);g.scale(size/16,size/16);g.translate(-8,-8);
+ g.lineJoin='round';g.lineWidth=2.8*16/size;g.strokeStyle='#241c23';g.stroke(icon);
+ g.fillStyle=color;g.fill(icon);g.fillStyle='#241c23';g.fill(doorway);g.restore();
+}
+for(const icon of el('overlays').querySelectorAll('canvas[data-kind]')){
+ const g=icon.getContext('2d');g.scale(2,2);
+ drawSite(g,Number(icon.dataset.kind),9,9,16,'#e3c58a');
+}
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const corners=Array.from({length:6},(_,i)=>[Math.sin(i*Math.PI/3),-Math.cos(i*Math.PI/3)]);
 const tile=new Path2D();corners.forEach(([x,y])=>tile.lineTo(x,y));tile.closePath();
@@ -386,9 +404,8 @@ function drawMarkers(visible,shown,holdings){
  }
  for(const m of markers){
   const {c,x,y}=m;
-  const mark=c.castle?'♖':marks[c.rank];
-  ctx.font=`bold ${c.castle?18:[17,13,11][c.rank]}px serif`;ctx.lineWidth=3;ctx.strokeStyle='#241c23';ctx.fillStyle=c.realm?.color??wild;
-  ctx.strokeText(mark,x,y);ctx.fillText(mark,x,y);
+  const kind=c.castle?3:c.rank;
+  drawSite(ctx,kind,x,y,[16,13,10,14][kind],c.realm?.color??wild);
   if(!el('labels').checked||(layer===3&&!level))continue;
   const ty=y+17;
   ctx.font=`bold ${c.rank?12:14}px serif`;const half=ctx.measureText(c.name).width/2+3;

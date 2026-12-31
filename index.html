@@ -86,11 +86,12 @@ dialog{width:min(400px,92%);padding:32px}dialog::backdrop{background:#12091099;b
   <details id="mapKey" open><summary>图例与图层</summary>
    <div id="overlays">
     <label><input type="checkbox" checked id="roads">┄ 道路</label><label><input type="checkbox" checked id="rivers">≈ 河流</label>
-    <label><input type="checkbox" checked id="castles">♖ 城堡</label>
+    <label><input type="checkbox" checked id="castles"><canvas data-kind="3" width="36" height="36" aria-hidden="true"></canvas> 城堡</label>
     <label><input type="checkbox" checked id="seaRoutes">〰 航线</label>
     <label><input type="checkbox" checked id="capitals">首都</label><label><input type="checkbox" checked id="realmNames">政权名</label>
-    <label><input type="checkbox" checked id="cities">◆ 城市</label><label><input type="checkbox" checked id="towns">■ 城镇</label>
-    <label><input type="checkbox" checked id="villages">● 村庄</label><label><input type="checkbox" checked id="labels">文 地名</label>
+    <label><input type="checkbox" checked id="cities"><canvas data-kind="0" width="36" height="36" aria-hidden="true"></canvas> 城市</label>
+    <label><input type="checkbox" checked id="towns"><canvas data-kind="1" width="36" height="36" aria-hidden="true"></canvas> 城镇</label>
+    <label><input type="checkbox" checked id="villages"><canvas data-kind="2" width="36" height="36" aria-hidden="true"></canvas> 村庄</label><label><input type="checkbox" checked id="labels">文 地名</label>
    </div><div id="cultureTools" hidden>
     <label>文化年代 <output id="eraLabel">当代</output><input type="range" id="era" min="0" max="12" value="12"></label>
     <button id="unfocus">全部文化</button>

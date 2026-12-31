@@ -37,7 +37,9 @@ for(const size of ['192x112','240x140','300x175','360x210','192x112']){
  assert(sites.every(c=>c.realm),'Every inhabited settlement must belong to a realm');
  const villages=sites.filter(c=>c.rank===2),castles=sites.filter(c=>c.castle);
  const rural=realms.filter(r=>r.seats[0].castle);
- assert(castles.length&&castles.every(c=>c.population>0&&c.meaning.endsWith('堡')));
+ assert(castles.length&&castles.every(c=>c.population>0&&/[堡角塔望城垒厅]$/.test(c.meaning)));
+ assert(villages.length&&villages.every(c=>!/[庄屯]$/.test(c.meaning)));
+ assert(sites.filter(c=>/^[白黑红赤黄青蓝绿紫灰苍玄金银碧]/.test(c.meaning)).length<sites.length*.15);
  assert(cells.every(c=>!c.castle||sites.includes(c)));
  assert(rural.some(r=>!r.cities&&!r.towns&&r.castles===1&&r.villages>=3));
  assert(rural.every(r=>r.villages>0));

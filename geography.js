@@ -228,6 +228,71 @@ const worldProfiles={
  archipelago:[.21,.56],shattered:[.29,.65],fractious:[.39,.73]
 };
 
+// Plate-local curves sampled before any land is claimed.
+function buildOrogens(cells,cores,W,H,template,seed,field){
+ const rng=terrainStream(seed^0x9e3779b1),scale=H/168.5;
+ const array=()=>new Float32Array(cells.length);
+ const X=array(),Y=array(),noise=array(),uplift=array(),trench=array(),arc=array(),peaks=[];
+ const wx=field(H*.11),wy=field(H*.14),fine=field(H*.036);
+ for(const {id:i,x,y} of cells){
+  noise[i]=fine(x,y);
+  X[i]=x+H*(.021*wx(x,y)+.006*noise[i]);
+  Y[i]=y+H*(.021*wy(x,y)+.006*fine(y,x));
+ }
+ function curve(p,x,y,a,length,bend,kind,peak){
+  const dx=Math.cos(a),dy=Math.sin(a),phase=rng()*6.28;
+  const bow=t=>bend*length*4*t*(1-t);
+  const point=t=>({x:x+dx*length*t-dy*bow(t),y:y+dy*length*t+dx*bow(t)});
+  const margin=kind==='margin',main=margin||kind==='collision',sea=kind==='arc';
+  const spacing=scale*(29+15*rng()),width=scale**.7*(main?3.3:2.8);
+  if(sea)for(let j=0;j<6;j++)peaks.push(point((j+.5)/6));
+  for(let i=0;i<X.length;i++){
+   const u=X[i]-x,v=Y[i]-y,s=u*dx+v*dy;
+   const t=Math.max(0,Math.min(1,s/length)),side=v*dx-u*dy-bow(t);
+   const d=Math.sqrt((s-t*length)**2+side*side),outside=margin&&side<0;
+   if(p){
+    const reach=main?(outside?.23:1.35):kind==='old'?.8:.68-.33*t;
+    p.cost[i]=Math.min(p.cost[i],d/reach);
+   }
+   if((margin||sea)&&side<0)trench[i]=Math.max(trench[i],Math.max(0,1-Math.abs(d/scale-14)/9));
+   if(d>width*6)continue;
+   const wave=Math.sin(phase+s*Math.PI/spacing);
+   const saddle=main?Math.max(0,1-Math.abs(wave)*3):0;
+   if(main&&d<=.9){cells[i].ridge=true;if(saddle>.5)cells[i].pass=true}
+   const q=d/(width*(outside?.7:margin?1.25:1));
+   const envelope=sea?.62-.38*Math.cos(t*12*Math.PI):kind==='spur'?1-.48*t:1-.12*wave*wave;
+   const crest=peak*envelope*(1+.14*noise[i])*(1-.66*saddle);
+   // Narrow crest above broad foothills, with a raised shelf behind collision belts.
+   const plateau=kind==='collision'&&side>0?20*Math.sin(Math.PI*t)*Math.exp(-(((q-3)/1.8)**2)):0;
+   const z=crest*(.47*Math.exp(-q*q*2.4*scale**.65)+.53*Math.exp(-q*q*.14))+plateau;
+   if(sea)arc[i]=Math.max(arc[i],z);
+   else uplift[i]=Math.max(uplift[i],z);
+  }
+  return point;
+ }
+ for(const p of cores){
+  p.cost=array().fill(Infinity);
+  const r=Math.sqrt(p.target*2.598/Math.PI),a=(rng()-.5)*(cores.length===1?.6:3.1)+Math.PI*Math.floor(rng()*2);
+  const dx=Math.cos(a),dy=Math.sin(a),large=['continents','oldWorld','pangea'].includes(template);
+  const offset=large?.46*r:0,len=Math.min(r*1.85,H*.75/Math.max(.01,Math.abs(dy)));
+  const x=p.x+dy*offset-dx*len/2,y=p.y-dx*offset-dy*len/2;
+  const spine=curve(p,x,y,a,len,.16*rng()-.08,large?'margin':'collision',56);
+  for(let j=0;j<4;j++){
+   const b=spine((j+.3+rng()*.4)/4),dir=a+(j%2?1.95:1.12)+(rng()-.5)*.4;
+   curve(p,b.x,b.y,dir,r*(.62+rng()*.65),rng()*.2-.1,'spur',49);
+  }
+  if(large){
+   const b=spine(.28),dir=a+.95;
+   curve(p,b.x,b.y,dir,r*1.42,.12,'collision',58);
+   curve(p,p.x-dy*.62*r-dx*.8*r,p.y+dx*.62*r-dy*.8*r,a-.21,1.55*r,.09,'old',35);
+  }
+  const end=spine(1);
+  curve(null,end.x,end.y,a,.34*H,rng()*.3-.15,'arc',44);
+ }
+ for(let j=0;j<4;j++)curve(null,W*(.1+rng()*.8),H*(j%2?.86:.14),rng()*Math.PI*2,.39*H,.13,'arc',47);
+ return {uplift,trench,arc,peaks};
+}
+
 function buildLand(cells,cols,rows,h,template,sea,seed,field){
  const profile=worldProfiles[template];
  if(!profile)return false;
@@ -248,13 +313,15 @@ function buildLand(cells,cols,rows,h,template,sea,seed,field){
   cores.push({x:x*W,y:y*H,weight});
  }
  const sum=cores.reduce((s,p)=>s+p.weight,0);
+ for(const p of cores)p.target=Math.round(budget*profile[1]*p.weight/sum);
+ const belts=buildOrogens(cells,cores,W,H,template,seed,field);
  const warpX=field(H*.32),warpY=field(H*.27),bay=field(H*.12),detail=field(H*.039);
  const X=new Float32Array(size),Y=new Float32Array(size),rough=new Float32Array(size);
- const owner=new Int16Array(size),blocked=new Uint8Array(size),relief=h.slice();
+ const owner=new Int16Array(size),blocked=new Uint8Array(size);
  for(const c of cells){
   const {id:i,x,y}=c;
   X[i]=x+H*.055*warpX(x,y);Y[i]=y+H*.055*warpY(x,y);
-  rough[i]=bay(x,y)*.23+detail(x,y)*.105+relief[i]*.003;
+  rough[i]=bay(x,y)*.23+detail(x,y)*.105;
   blocked[i]=c.near.includes(null)?1:0;
   h[i]=0;
  }
@@ -269,17 +336,9 @@ function buildLand(cells,cols,rows,h,template,sea,seed,field){
    return [x+dx,y+dy];
   }
   const round=main&&template==='volcano';
-  for(const sign of [0,Math.PI]){
+  if(!main||round)for(const sign of [0,Math.PI]){
    const a=heading+sign+(rng()-.5)*.65;
    const [x,y]=branch(p.x,p.y,a,radius*(round?.23:.6+rng()*.5),1);
-   if(main&&!round){
-    branch(x,y,a+(rng()-.5)*1.7,radius*(.3+rng()*.45),.56);
-    // Tapered side arms form peninsulas, with bays between them.
-    for(const side of [-1,1]){
-     const t=rng();
-     branch(p.x+(x-p.x)*t,p.y+(y-p.y)*t,a+side*(.8+rng()),radius*(.45+rng()*.65),.36+rng()*.32);
-    }
-   }
   }
   const warp=Math.min(1,radius/(H*.17));
   serial++;heap.length=0;heap.pos.fill(-1);heap.cost.fill(Infinity);
@@ -287,13 +346,14 @@ function buildLand(cells,cols,rows,h,template,sea,seed,field){
    if(!c||blocked[c.id]||seen[c.id]===serial)return;
    const i=c.id;seen[i]=serial;
    const x=c.x+(X[i]-c.x)*warp,y=c.y+(Y[i]-c.y)*warp;
-   let d=Infinity;
+   let d=main&&!round?p.cost[i]**2:Infinity;
    for(const b of axes){
     const u=x-b.x,v=y-b.y,t=Math.max(0,Math.min(1,(u*b.dx+v*b.dy)/b.len2));
     d=Math.min(d,((u-t*b.dx)**2+(v-t*b.dy)**2)/(b.width*(1-.32*t))**2);
    }
    const edge=Math.min(c.x,W-c.x,c.y,H-c.y);
-   score[i]=Math.sqrt(d)/radius-rough[i]+Math.max(0,1-edge/(H*.12))**2*2;
+   score[i]=Math.sqrt(d)/radius-rough[i]*(main?.77:1)+Math.max(0,1-edge/(H*.12))**2*2;
+   if(!main)score[i]-=belts.arc[i]*.009;
    heap.offer(i,score[i]);
   }
   let first=p.id;
@@ -318,16 +378,15 @@ function buildLand(cells,cols,rows,h,template,sea,seed,field){
   for(const i of land){
    const c=cells[i];blocked[i]=1;
    for(const n of c.near)if(n)blocked[n.id]=1;
-   const inland=Math.max(0,limit-score[i]);
-   const uplift=round?77*Math.max(0,1-Math.hypot(c.x-p.x,c.y-p.y)/radius):
-    (inland*(main?23:15)+Math.max(0,relief[i]-20)*.86)*(template==='lowIsland'?.43:1);
-   h[i]=Math.min(100,SEA_LEVEL+uplift);
+   const inland=Math.min(1,Math.max(0,limit-score[i]));
+   const z=Math.max(belts.uplift[i],main?0:belts.arc[i]);
+   const cone=round?74*Math.max(0,1-Math.hypot(c.x-p.x,c.y-p.y)/radius):0;
+   h[i]=Math.min(100,SEA_LEVEL+Math.max(cone,inland*14+z)*(template==='lowIsland'?.46:1));
   }
   total+=land.length;
  }
  // Protect the other nuclei from the first expansion, then release their buffers.
  for(const p of cores){
-  p.target=Math.round(budget*profile[1]*p.weight/sum);
   for(const c of cells)if(!blocked[c.id]&&cores.some(q=>q!==p&&!q.done&&
    (c.x-q.x)**2+(c.y-q.y)**2<budget*profile[1]*q.weight/sum*.44))blocked[c.id]=2;
   grow(p,p.target,random,true);p.done=true;
@@ -353,24 +412,19 @@ function buildLand(cells,cols,rows,h,template,sea,seed,field){
   const p=site(Math.max(2,r*.8),r*1.6+4);
   if(p&&target>0)grow(p,target,islands);
  }
- for(let chain=0;chain<4&&total<budget;chain++){
-  const base=chain===0?site(13*scale,Infinity):site(2,9*scale);
-  if(!base)continue;
-  const a=islands()*6.28,step=H*(.04+islands()*.035);
-  for(let j=0;j<7&&total<budget;j++){
-   const t=j-3,aim={x:base.x+step*t*Math.cos(a+t*.14),y:base.y+step*t*Math.sin(a+t*.14)};
-   const p=site(2,Infinity,aim);
-   if(!p||Math.hypot(p.x-aim.x,p.y-aim.y)>step)continue;
-   const target=Math.min(budget-total,Math.round(reserve*(.014+islands()*.021)));
-   if(target>=4)grow(p,target,islands);
-  }
+ for(const aim of belts.peaks){
+  if(total>=budget)break;
+  const p=site(2,Infinity,aim);
+  if(!p||Math.hypot(p.x-aim.x,p.y-aim.y)>6*scale)continue;
+  const target=Math.min(budget-total,Math.round(reserve*(.014+islands()*.021)));
+  if(target>=4)grow(p,target,islands);
  }
  // If the arcs ran out of room, spend the balance on a separate oceanic island.
  if(budget-total>=4){
   const p=site(4,Infinity);
   if(p)grow(p,budget-total,islands);
  }
- return {owner,mainCount:broken||['highIsland','lowIsland','volcano'].includes(template)?0:count};
+ return {owner,belts,mainCount:broken||['highIsland','lowIsland','volcano'].includes(template)?0:count};
 }
 
 function seaDistances(cells,h){
@@ -574,7 +628,7 @@ function generateHeightmap(cells,cols,rows,random,template,sea='auto',seed=rando
   });
  }
  const script=heightmapTemplates[template]?.template??heightmapTemplates.continents.template;
- for(const line of script.split('\n')){
+ if(!worldProfiles[template]&&template!=='atoll')for(const line of script.split('\n')){
   const [tool,a,b,x,y]=line.trim().split(' ');
   switch(tool){
    case 'Strait':addStrait(a,b);break;
@@ -609,11 +663,11 @@ function generateHeightmap(cells,cols,rows,random,template,sea='auto',seed=rando
   modify('all',delta,1);
  }
  markFeatures(cells,heights,template,plan);
- oceanFloor(cells,rows,field);
+ oceanFloor(cells,rows,field,plan?.belts);
 }
 
 // Propagate coastal steepness out to sea. A shelf ends at the 200 m contour.
-function oceanFloor(cells,rows,field){
+function oceanFloor(cells,rows,field,belts){
  const bottom=field(rows*.23),banks=field(rows*.08),scale=rows/112;
  const slope=new Float32Array(cells.length),queue=[];
  for(const c of cells)if(c.ocean&&c.coastDist===-1){
@@ -630,9 +684,10 @@ function oceanFloor(cells,rows,field){
   }
   if(count)slope[c.id]=sum/count;
   const ridge=bottom(c.x,c.y),bank=banks(c.x,c.y);
-  const width=Math.max(.65,4.6+2.3*ridge+1.2*bank-slope[c.id]*.17)*scale;
+  const trench=belts?.trench[c.id]||0,arc=belts?.arc[c.id]||0;
+  const width=Math.max(.65,5+2.3*ridge+1.2*bank-slope[c.id]*.17-4*trench)*scale;
   const depth=d<=width?15+185*(d/width)**1.6:
-   200+(3700-850*ridge-260*bank)*(1-Math.exp(-(d-width)/(5*scale)));
+   200+(3700-850*ridge-260*bank+2400*trench)*(1-Math.exp(-(d-width)/(5*scale)))*Math.exp(-arc/14);
   c.height=-Math.round(depth);c.shallow=c.height>=-200;
   c.h=Math.max(0,Math.floor(20/(1+depth/220)));
  }
@@ -773,7 +828,7 @@ function terrainField(size,random){
 function geography(cols, rows, random, {sea='auto', heat=0, rain=1, template='continents'}={}) {
  const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
  const seed=random()*4294967296>>>0;
- const wind=terrainField(42,random),humidity=terrainField(20,random),localMoisture=terrainField(8,random);
+ const scale=rows/112,wind=terrainField(42*scale,random),humidity=terrainField(20*scale,random),localMoisture=terrainField(8*scale,random);
  const cells=Array.from({length:cols*rows},(_,id)=>{
   const q=id%cols,r=Math.floor(id/cols);
   return {id,q,r,x:(q+(r%2)*.5+.5)*Math.sqrt(3),y:1+r*1.5,lat:Math.abs((r+.5)/rows*2-1),
@@ -795,38 +850,55 @@ function geography(cols, rows, random, {sea='auto', heat=0, rain=1, template='co
   c.relief=c.height>2000?'山脉':c.height>950?'丘陵':'平原';
   c.temp=Math.round(30-51*c.lat**1.55+heat+4*wind(c.q,c.r)-Math.max(0,c.height)*.006);
  }
- // Moisture moves along three upwind hex edges. Cross-fade trade winds and westerlies.
- const land=cells.filter(c=>c.height>0);
- const size=cells.length,edges=land.length*6;
- let vapor=new Float32Array(size+1).fill(1),next=vapor.slice();
+ const land=cells.filter(c=>c.height>0),size=cells.length,edges=land.length*6;
  const from=new Int32Array(edges),carry=new Float32Array(edges),wet=new Float32Array(edges);
- let edge=0;
- for(const c of land){
-  vapor[c.id]=0;
-  const west=clamp((c.lat-.29)/.16,0,1)*clamp((.84-c.lat)/.15,0,1);
-  for(let i=0;i<6;i++,edge++){
-   const n=c.near[i],w=(i<3?1-west:west)*(i===1||i===4?.54:.23);
-   const lift=clamp((c.height-Math.max(0,n?.height||0))/1800,0,1);
-   from[edge]=n?.id??size;carry[edge]=w*(.956-.48*lift);wet[edge]=w*(1+.85*lift);
-  }
- }
- for(let step=0;step<48;step++){
-  let j=0;
+ const recycle=new Float32Array(size),decay=.954**(1/scale);
+ function seasonalRain(season){
+  let vapor=new Float32Array(size+1).fill(1),next=vapor.slice(),edge=0;
+  const result=new Float32Array(size);
   for(const c of land){
-   let sum=0;
-   for(const end=j+6;j<end;j++)sum+=vapor[from[j]]*carry[j];
-   next[c.id]=sum;
+   const i=c.id,lat=1-2*(c.r+.5)/rows,summer=lat*season>0?1:-1;
+   const belt=Math.abs(lat-.085*season+.09*wind(c.q,c.r));
+   const west=clamp((belt-.28)/.16,0,1)*clamp((.85-belt)/.16,0,1);
+   const monsoon=summer*Math.max(0,1-c.lat/.64)*1.7;
+   vapor[i]=0;
+   // Warm moist soils return more water through vegetation. Water cells stay saturated.
+   recycle[i]=.023/scale*clamp((c.temp+9+summer*6)/30,0,1);
+   const dry=.73-.1*humidity(c.q,c.r);
+   result[i]=1650*rain*(1+.64*Math.exp(-((belt/.17)**2))-dry*Math.exp(-(((belt-.34)/.15)**2)))
+    *(1+.27*humidity(c.q,c.r)+.17*localMoisture(c.q,c.r));
+   let total=0;
+   for(let k=0;k<6;k++,edge++){
+    const n=c.near[k],lift=clamp((c.height-Math.max(0,n?.height||0))/1800,0,1);
+    const inland=clamp(c.coastDist-(n?.coastDist??0),-1,1);
+    const w=(.05+.9*(k<3?1-west:west))*(k===1||k===4?.54:.23)*Math.exp(monsoon*inland);
+    total+=w;from[edge]=n?.id??size;
+    carry[edge]=w*decay*(1-.52*lift);wet[edge]=w*(1+.92*lift);
+   }
+   for(let j=edge-6;j<edge;j++){carry[j]/=total;wet[j]/=total}
   }
-  [vapor,next]=[next,vapor];
+  for(let step=0;step<Math.ceil(55*scale);step++){
+   let j=0;
+   for(const c of land){
+    let sum=0;
+    for(const end=j+6;j<end;j++)sum+=vapor[from[j]]*carry[j];
+    const cover=Math.min(1,sum*result[c.id]/900);
+    next[c.id]=Math.min(1,sum+recycle[c.id]*cover);
+   }
+   [vapor,next]=[next,vapor];
+  }
+  edge=0;
+  for(const c of land){
+   let precip=0;
+   for(const end=edge+6;edge<end;edge++)precip+=vapor[from[edge]]*wet[edge];
+   result[c.id]*=.14+.86*precip;
+  }
+  return result;
  }
+ const jan=seasonalRain(-1),jul=seasonalRain(1);
  const heap=new CellHeap(size),order=new Int32Array(land.length),largestFlow=new Float64Array(size);
- edge=0;
  for(const c of land){
-  let precip=0;
-  for(const end=edge+6;edge<end;edge++)precip+=vapor[from[edge]]*wet[edge];
-  const belt=1+.66*Math.exp(-((c.lat/.16)**2))-.62*Math.exp(-(((c.lat-.33)/.13)**2));
-  const moisture=1+.28*humidity(c.q,c.r)+.2*localMoisture(c.q,c.r);
-  c.rain=Math.round(1650*rain*belt*moisture*(.16+.84*precip));
+  c.rain=Math.round((jan[c.id]+jul[c.id])/2);
   c.flux=c.rain/1200;
   if(c.coast){
    c.spill=c.height;c.down=c.near.find(n=>n?.height<=0);heap.offer(c.id,c.spill);
@@ -855,16 +927,18 @@ function geography(cols, rows, random, {sea='auto', heat=0, rain=1, template='co
    largestFlow[d.id]=Math.max(largestFlow[d.id],c.flux);
   }
   c.water=c.river||c.near.some(n=>n?.lake);
-  const t=c.temp,m=c.rain+(c.river?230:0);
+  const irrigation=c.near.some(n=>n?.lake)?350:c.riverGrade*160;
+  const t=c.temp,m=c.rain+irrigation;
   // Synthetic monthly normals, January first. Coastal sites have milder winters.
   const amplitude=(2+21*c.lat)*(c.coast?.68:1);
   const sign=c.r<rows/2?-1:1;
-  const wetSeason=clamp(1.5*wind(c.q,c.r)+.4-.7*c.lat,-.97,.97);
+  const wetSeason=(jan[c.id]-jul[c.id])/Math.max(1,jan[c.id]+jul[c.id]);
   c.monthTemp=cycle.map(v=>t+amplitude*sign*v);
-  c.monthRain=cycle.map(v=>c.rain/12*(1+wetSeason*sign*v));
+  c.monthRain=cycle.map(v=>c.rain/12*(1+wetSeason*v));
   c.climate=koppen(c.monthTemp,c.monthRain,c.r<rows/2);
   const zone=c.climate;
-  c.type=zone==='EF'?'冰原':zone==='ET'?'苔原':zone.startsWith('BW')?'荒漠':zone.startsWith('BS')?'旱草原':
+  c.oasis=zone.startsWith('BW')&&irrigation>=320&&m>440;
+  c.type=zone==='EF'?'冰原':zone==='ET'?'苔原':c.oasis?'草原':zone.startsWith('BW')?'荒漠':zone.startsWith('BS')?'旱草原':
    zone==='Af'||zone==='Am'?'雨林':m>1550&&c.height<300?'湿地':zone==='Aw'?'草原':
    zone.startsWith('D')&&t<7?'针叶林':m>950?'阔叶林':'草原';
   c.season=Math.round(365*Math.acos(clamp((6-t)/amplitude,-1,1))/Math.PI);
