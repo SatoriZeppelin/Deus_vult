@@ -27,6 +27,7 @@ dialog{width:min(400px,92%);padding:32px}dialog::backdrop{background:#12091099;b
 <link rel="stylesheet" href="atlas.css">
 <script defer src="geography.js"></script>
 <script defer src="realms.js"></script>
+<script defer src="cultures.js"></script>
 <script defer src="placeNames.js"></script>
 <script defer src="atlas.js"></script>
 <main>
@@ -49,7 +50,7 @@ dialog{width:min(400px,92%);padding:32px}dialog::backdrop{background:#12091099;b
   <button id="atlas-back">‹ 返回标题</button>
   <strong>世界图志</strong>
   <div id="layers"><button>地形</button><button>文化</button><button>气候</button><button>政治</button></div>
-  <form id="seeds"><label>种子 <input id="seed" value="1736" maxlength="32" required></label><button>生成</button><button type="button" id="shuffle">随机生成</button></form>
+  <form id="seeds"><label>种子 <input id="seed" value="A7K2M9Q4" maxlength="8" pattern="(?=.*[A-Za-z])(?=.*[0-9])[A-Za-z0-9]{8}" title="8位英文字母与数字，至少各一位" required></label><button>生成</button><button type="button" id="shuffle">随机生成</button></form>
  </div>
  <div id="climateControls">
   <label>地图大小<select id="mapSize">
@@ -89,6 +90,11 @@ dialog{width:min(400px,92%);padding:32px}dialog::backdrop{background:#12091099;b
     <label><input type="checkbox" checked id="capitals">★ 首都</label><label><input type="checkbox" checked id="realmNames">政权名</label>
     <label><input type="checkbox" checked id="cities">◆ 城市</label><label><input type="checkbox" checked id="towns">■ 城镇</label>
     <label><input type="checkbox" checked id="villages">● 村庄</label><label><input type="checkbox" checked id="labels">文 地名</label>
+   </div><div id="cultureTools" hidden>
+    <label>文化年代 <output id="eraLabel">当代</output><input type="range" id="era" min="0" max="12" value="12"></label>
+    <button id="unfocus">全部文化</button>
+    <details><summary>谱系与历史</summary><select id="lineage" aria-label="查询亚文化"></select><div id="chronicle"></div></details>
+    <div id="focusLabel"></div>
    </div><div id="legend"></div>
   </details>
   <div id="zoom"><button aria-label="放大">＋</button><output id="ratio"></output><button aria-label="缩小">−</button><button>全图</button></div>

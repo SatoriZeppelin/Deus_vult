@@ -63,3 +63,10 @@
  #levels{top:4px}
  #mapKey{bottom:4px;max-height:calc(100% - 42px)}
 }
+#cultureTools{padding:8px 12px;border-top:1px solid #ac936766;line-height:1.6}
+#era{display:block;width:100%;accent-color:#d3ae66}
+#cultureTools button,#cultureTools summary{padding:5px 8px;margin-top:4px}
+#lineage{margin:0;width:100%;max-width:240px}
+#chronicle{white-space:pre-line;max-height:24vh;overflow:auto;max-width:255px}
+#focusLabel{color:#ebce94;margin-top:5px}
+#cultureTools:not([hidden])+#legend{grid-template-columns:1fr!important}

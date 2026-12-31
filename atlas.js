@@ -16,7 +16,10 @@ function climateName(code){
  return code+' '+(code[0]==='C'?'温带':'大陆性')+({s:'夏干',w:'冬干',f:'湿润'}[code[1]])+({a:'热夏',b:'暖夏',c:'凉夏',d:'严冬'}[code[2]]);
 }
 let climateLegend;
-const colors=['#bc7263','#8ba976','#deb870','#998ab4','#75ada9','#db927b','#90a1c3','#c7bc96','#8db679','#cc8897','#baa459','#85b8c7'];
+let focusMain=null,era=12;
+const historical=()=>layer===1&&era!==12;
+const snapshot=()=>cultures.frames[era];
+const localMix=c=>era===12?c.cultureMix:cultureCell(snapshot(),c).mix;
 let cultures=[];
 const kinds=['城市','城镇','村庄'],marks=['◆','■','●'],steps=[1,2.5,6];
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -42,13 +45,16 @@ let frame=0,wheelTimer=0,previewFactor=1,previewGrid=false;
 const zoomFactor=()=>2**Math.round(Math.log2(zoom));
 const showGrid=()=>wheelTimer?previewGrid:level===2;
 function generate(seed){
+ const seedText=String(seed).toUpperCase();
+ if(!/^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{8}$/.test(seedText)){el('seed').reportValidity();return}
+ el('seed').value=seedText;era=12;focusMain=null;el('era').value=12;
  chunks.clear();
  clearTimeout(wheelTimer);wheelTimer=0;
  [cols,rows]=el('mapSize').value.split('x').map(Number);
  W=(cols+.5)*dx;H=rows*1.5+.5;
  let state=2166136261;
- for(const ch of seed)state=Math.imul(state^ch.codePointAt(0),16777619);
- const random=()=>((state=Math.imul(state,1664525)+1013904223>>>0)/4294967296);
+ for(const ch of seedText)state=Math.imul(state^ch.codePointAt(0),16777619);
+ const random=terrainStream(state);
  const sea=el('sea').value;
  cells=geography(cols,rows,random,{template:el('template').value,sea:sea==='auto'?'auto':+sea,heat:+el('heat').value,rain:+el('rain').value});
  const land=cells.filter(c=>c.height>0);
@@ -56,20 +62,61 @@ function generate(seed){
  climateLegend=Object.fromEntries(Object.entries(climates).filter(([code])=>present.has(code)).map(([code,color])=>[climateName(code),color]));
  legendLayer=-1;
  scoreCells(cells,land);
- sites=placeSettlements(cells,land,random);
+ sites=placeSettlements(cells,land,terrainStream(state^0x1da21));
+ const network=layRoutes(sites,cells);
+ cultures=evolveCultures(cells,sites,terrainStream(state^0x562f00),network,terrainStream(state^0x5aa917));
+ if(sites.some(c=>!c.population)){
+  for(const c of cells){c.road=false;c.shipping=false;if(c.rank!=null&&!c.population)c.port=false}
+  sites=sites.filter(c=>c.population);
+  ({roads:routes,seaRoutes}=layRoutes(sites,cells));
+ }else ({roads:routes,seaRoutes}=network);
  const totals=[0,0,0];
  for(const c of sites)totals[c.rank]++;
- let nameState=state^0x57a37b19;
- cultures=generateCultures(sites,random,colors.length);
- expandCultures(cells,cultures);
- ({roads:routes,seaRoutes}=layRoutes(sites,cells));
- realms=settleRealms(sites,cells);
- nameWorld(land,sites,cultures,realms,()=>((nameState=Math.imul(nameState,1664525)+1013904223>>>0)/4294967296));
- applyNames();
  const percent=key=>(100*cells.filter(c=>c[key]).length/cells.length).toFixed(1)+'%';
+ realms=settleRealms(sites,cells);
+ nameWorld(land,sites,cultures,realms,terrainStream(state^0x57a37b19));
+ el('lineage').value='';
+ applyNames();
  el('stats').textContent=`海洋 ${percent('ocean')} · 湖泊 ${percent('lake')} · `+totals.map((n,i)=>`${n} ${kinds[i]}`).join(' · ')+` · ${sites.filter(c=>c.port).length} 港口 · 总人口 ${land.reduce((n,c)=>n+c.ruralPop+(c.population||0),0).toLocaleString()} 人`;
  selected=null;inspect();fit();
 }
+const mainLabel=m=>m.strong?`★${m.name}`:m.name;
+function historyText(){
+ const frame=snapshot(),k=cultures[+el('lineage').value];
+ const pos=id=>`[${cells[id].q+1}, ${cells[id].r+1}]`;
+ if(!k||k.born>frame.year){el('chronicle').textContent='暂无记录';return}
+ const related=ids=>ids?.map(i=>cultures[i].name).join('、');
+ const events=k.events.filter(e=>e.year<=frame.year).map(e=>[
+  `${e.year}年`,e.type,related(e.related),e.rite,e.source!=null&&`${pos(e.source)} →`,pos(e.cell),e.count&&`${e.count}人`
+ ].filter(Boolean).join(' '));
+ el('chronicle').textContent=[`${cultures.groups[k.group].name}组 › ${mainLabel(cultures.mains[k.main])} › ${k.name}`,
+  frame.pop[k.id]?`${frame.pop[k.id].toLocaleString()}人 · 核心 ${pos(frame.cores[k.id])}`:'已消亡',
+  frame.customs[k.id],...events].join('\n');
+}
+function cultureLegend(){
+ const f=snapshot(),list=el('lineage'),prior=list.value;
+ list.innerHTML=cultures.filter(k=>k.born<=f.year).map(k=>`<option value="${k.id}">${mainLabel(cultures.mains[k.main])} › ${k.name}${f.pop[k.id]?'':'（消亡）'}</option>`).join('');
+ list.value=prior!==''&&cultures[prior]?.born<=f.year?prior:'0';historyText();
+ el('eraLabel').textContent=era===12?'当代':`距今 ${1200-f.year} 年`;
+ const main=cultures.mains[focusMain];
+ el('focusLabel').textContent=main?`${cultures.groups[main.group].name}组 › ${mainLabel(main)}${main.strong?'（强势文化）':''} · 亚文化`:'★ 强势文化 · 斜线表示混居 · 点击陆格查看亚文化';
+ const entries=[];
+ if(main){
+  for(const id of main.children)if(f.pop[id])entries.push([cultures[id].name,cultures[id].detailColor]);
+  entries.push(['其他主文化','#888984']);
+ }else for(const g of cultures.groups)for(const id of g.members){
+  const m=cultures.mains[id];if(m.children.some(i=>f.pop[i]))entries.push([`${g.name}组 · ${mainLabel(m)}`,m.color]);
+ }
+ return Object.fromEntries([...entries,['无人定居',wild]]);
+}
+function updateCulture(k){
+ focusMain=k?.main??null;
+ if(k)el('lineage').value=k.id;
+ legendLayer=-1;chunks.clear();inspect();draw();
+}
+el('unfocus').onclick=()=>updateCulture(null);
+el('lineage').onchange=historyText;
+el('era').oninput=()=>{era=+el('era').value;updateCulture(null)};
 function inspect(){
  const c=selected;
  const panel=el('inspect');
@@ -77,8 +124,17 @@ function inspect(){
  const position=`[${c.q+1}, ${c.r+1}]`;
  if(c.height<=0){
   const type=c.lake?`湖泊（${c.landKind}）`:c.shallow?'浅海':'深海';
-  panel.textContent=`${position} ${type} · 水深 ${-c.height} 米`+(c.shipping?' · 航线':'');
+  panel.textContent=`${position} ${type} · 水深 ${-c.height} 米`+(c.shipping&&!historical()?' · 航线':'');
   return;
+ }
+ if(layer===1){
+  const f=snapshot(),{mix,urban,rural,ruralCount}=cultureCell(f,c),leaf=dominantBranch(cultures,mix);
+  const label=a=>a.map(p=>`${cultures[p.id].name} ${(p.weight*100).toFixed(1)}%`).join(' · ');
+  panel.textContent=[position+' '+(era===12?'当代':`距今 ${1200-f.year} 年`),
+   leaf?`${cultures.groups[leaf.group].name}文化组 › ${mainLabel(cultures.mains[leaf.main])}主文化 › ${leaf.name}亚文化`:'无人定居',
+   leaf&&`${leaf.archetype} · ${f.customs[leaf.id]}`,
+   urban.length&&`聚落 ${urban.reduce((s,p)=>s+p.count,0)}人 · ${label(urban)}`,
+   ruralCount&&`乡村 ${ruralCount}人 · ${label(rural)}`].filter(Boolean).join('\n');return;
  }
  const k=cultures[c.culture],realm=c.realm;
  const area=[c.region,c.feature].filter(Boolean).map(n=>n[nameMode]);
@@ -125,13 +181,14 @@ function render(){
  for(const [id,index] of [['zoomSteps',steps.indexOf(zoom)],['layers',layer],['namesMode',nameMode]])Array.from(el(id).children).forEach((b,i)=>b.setAttribute('aria-pressed',i===index));
  if(legendLayer!==layer){
   legendLayer=layer;
-  const legend=layer===3?Object.fromEntries([...realms.map(r=>[r.name,r.color]),['无主之地',wild]]):layer===1?Object.fromEntries(cultures.map((k,i)=>[k.name,colors[i]])):layer===2?climateLegend:{...terrain,湖泊:'#609dae',浅海:'#51969e',深海:'#244b66'};
+  el('cultureTools').hidden=layer!==1;
+  const legend=layer===3?Object.fromEntries([...realms.map(r=>[r.name,r.color]),['无主之地',wild]]):layer===1?cultureLegend():layer===2?climateLegend:{...terrain,湖泊:'#609dae',浅海:'#51969e',深海:'#244b66'};
   el('legend').style.gridTemplateColumns=layer>=2?'1fr':'';
   el('legend').innerHTML=Object.entries(legend).map(([k,v])=>`<span><i style="background:${v}"></i>${k}</span>`).join('');
  }
  const show=['cities','towns','villages'].map(id=>el(id).checked);
  const capitals=el('capitals').checked;
- const shown=c=>c.capital?capitals:show[c.rank]&&(c.rank<=level||c===selected);
+ const shown=c=>!historical()&&(c.capital?capitals:show[c.rank]&&(c.rank<=level||c===selected));
  ctx.resetTransform();ctx.clearRect(0,0,canvas.width,canvas.height);
  paintChunks();
  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.lineCap='round';
@@ -148,7 +205,7 @@ function render(){
  drawMarkers(visible,shown,holdings);
 }
 function paintChunks(){
- const shipping=el('seaRoutes').checked,roads=el('roads').checked,rivers=el('rivers').checked;
+ const shipping=!historical()&&el('seaRoutes').checked,roads=!historical()&&el('roads').checked,rivers=el('rivers').checked;
  const factor=wheelTimer?Math.min(previewFactor,zoomFactor()):zoomFactor();
  const density=Math.min(w/W,h/H)*dpr*factor;
  const unit=chunkSize/density,ratio=scale*dpr/density;
@@ -183,16 +240,25 @@ function makeChunk(x,y,unit,density,roads,rivers,shipping){
  for(const c of cells){
   const sea=c.height<=0;
   ctx.save();ctx.translate(c.x,c.y);
-  const color=c.lake?'#609dae':sea?(c.shallow?'#51969e':'#244b66'):layer===3?(c.realm?.color??wild):layer===1?(colors[c.culture]??wild):layer===2?climates[c.climate]:terrain[c.type];
+  const bands=layer===1&&!sea?culturePaint(cultures,localMix(c),focusMain):[];
+  const color=c.lake?'#609dae':sea?(c.shallow?'#51969e':'#244b66'):layer===3?(c.realm?.color??wild):layer===1?(bands[0]?.color??wild):layer===2?climates[c.climate]:terrain[c.type];
   ctx.fillStyle=ctx.strokeStyle=color;ctx.lineWidth=1/scale;ctx.stroke(tile);ctx.fill(tile);
-  // Land uses the legend color directly; relief is reported in the selected cell.
-  if(showGrid()){ctx.strokeStyle='#11272959';ctx.lineWidth=.85/scale;ctx.stroke(tile)}
-  if(!sea){
-   c.near.forEach((n,i)=>{
-    const edge=n?.height<=0?coast:layer===3&&n&&n.realm!==c.realm?border:null;
-    if(edge){const [a,b]=corners[i],[x,y]=corners[(i+1)%6];edge.moveTo(c.x+a,c.y+b);edge.lineTo(c.x+x,c.y+y)}
-   });
+  if(bands.length>1){
+   ctx.save();ctx.clip(tile);ctx.rotate(Math.PI/4);
+   const period=clamp(8/scale,.27,1.05);
+   let offset=-2-((c.x+c.y)/Math.SQRT2)%period;
+   for(const part of bands.slice(1)){
+    const width=period*part.weight;ctx.fillStyle=part.color;
+    for(let x=offset;x<2;x+=period)ctx.fillRect(x,-2,width,4);
+    offset+=width;
+   }
+   ctx.restore();
   }
+  if(showGrid()){ctx.strokeStyle='#11272959';ctx.lineWidth=.85/scale;ctx.stroke(tile)}
+  if(!sea)c.near.forEach((n,i)=>{
+   const edge=n?.height<=0?coast:layer===3&&n&&n.realm!==c.realm?border:null;
+   if(edge){const [a,b]=corners[i],[x,y]=corners[(i+1)%6];edge.moveTo(c.x+a,c.y+b);edge.lineTo(c.x+x,c.y+y)}
+  });
   ctx.restore();
  }
  if(shipping){
@@ -260,7 +326,7 @@ function drawMarkers(visible,shown,holdings){
 }
 function magnify(z,x=0,y=0){z=clamp(z,1,Math.max(16,cols/6));const f=(1-zoom/z)/scale;cx=clamp(cx+x*f,0,W);cy=clamp(cy+y*f,0,H);zoom=z;if(z===1)fit();else draw()}
 function buttons(id,fn){Array.from(el(id).children).forEach((b,i)=>b.onclick=()=>fn(i))}
-buttons('layers',i=>{layer=i;draw()});buttons('zoomSteps',i=>{if(selected){cx=selected.x;cy=selected.y}magnify(steps[i])});
+buttons('layers',i=>{layer=i;updateCulture(null)});buttons('zoomSteps',i=>{if(selected){cx=selected.x;cy=selected.y}magnify(steps[i])});
 buttons('namesMode',i=>{nameMode=i;applyNames();inspect();draw()});
 Array.from(el('zoom').querySelectorAll('button')).forEach((b,i)=>b.onclick=()=>i===2?fit():magnify(zoom*(i?1/1.4:1.4)));
 canvas.onwheel=e=>{
@@ -284,11 +350,18 @@ canvas.onpointerup=e=>{
  if(!drag.moved){const x=cx+(e.offsetX-w/2)/scale,y=cy+(e.offsetY-h/2)/scale;
   const hit=markers.find(m=>Math.hypot(m.x-e.offsetX,m.y-e.offsetY)<10||(Math.abs(m.x-e.offsetX)<m.half&&Math.abs(m.ty-e.offsetY)<8));
   const cell=inBounds(x-1,y-1,x+1,y+1).find(c=>Math.abs(x-c.x)<=dx/2&&Math.abs(y-c.y)+Math.abs(x-c.x)/dx<=1);
-  selected=hit?.c||cell;inspect();draw()}
+  selected=layer===1?cell:hit?.c||cell;
+  if(layer===1)updateCulture(selected?.height>0?dominantBranch(cultures,localMix(selected)):null);
+  else {inspect();draw()}}
  drag=null;
 };
 el('seeds').onsubmit=e=>{e.preventDefault();generate(el('seed').value)};
-el('shuffle').onclick=()=>{el('seed').value=Math.floor(Math.random()*1e9);generate(el('seed').value)};
+el('seed').oninput=e=>{e.target.value=e.target.value.toUpperCase()};
+el('shuffle').onclick=()=>{
+ const chars='ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';let seed;
+ do seed=Array.from({length:8},()=>chars[Math.floor(Math.random()*36)]).join('');while(!/[A-Z]/.test(seed)||!/[0-9]/.test(seed));
+ generate(seed);
+};
 el('atlas-open').onclick=()=>{el('home').hidden=true;el('atlas').hidden=false;resize();if(!cells)generate(el('seed').value)};
 el('atlas-back').onclick=()=>{el('atlas').hidden=true;el('home').hidden=false;el('atlas-open').focus()};
 el('climateControls').onchange=()=>generate(el('seed').value);

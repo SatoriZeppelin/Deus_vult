@@ -104,9 +104,8 @@ function expandCultures(cells,cultures){
   const native=n.type===k.origin.type?.78:1.18;
   return (native+height+(n.type!==c.type?.32:0))*(ecology(n)===kind?.62:1);
  });
- for(const c of cells)if(c.height>0)c.culture=owner[c.id];
+ for(const c of cells)if(c.height>0&&(!c.cultureMix||!c.cultureMix.length)){c.culture=owner[c.id];c.cultureMix=[{id:c.culture,weight:1}]}
 }
-
 function expandRealms(cells,realms){
  const sources=realms.flatMap((r,i)=>r.seats.map(c=>[c,i]));
  const owner=spreadInfluence(cells,sources,(c,n,i)=>{

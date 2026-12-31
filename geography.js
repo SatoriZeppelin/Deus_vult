@@ -216,7 +216,186 @@ function terrainPowers(size){
  return [b,l];
 }
 
-function generateHeightmap(cells,cols,rows,random,template,sea){
+// Separate streams keep the continent axes independent of resolution and detail.
+function terrainStream(seed){
+ return ()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+}
+
+// Fraction of land, not map area, reserved for the main land masses.
+const worldProfiles={
+ continents:[.35,.86],oldWorld:[.45,.89],pangea:[.45,.94],
+ highIsland:[.33,.88],lowIsland:[.29,.87],volcano:[.23,.91],
+ archipelago:[.21,.56],shattered:[.29,.65],fractious:[.39,.73]
+};
+
+function buildLand(cells,cols,rows,h,template,sea,seed,field){
+ const profile=worldProfiles[template];
+ if(!profile)return false;
+ const random=terrainStream(seed),islands=terrainStream(seed^0x543b10a9);
+ const size=cells.length,W=(cols+.5)*Math.sqrt(3),H=rows*1.5+.5;
+ const variation=(random()-.5)*.07;
+ const budget=Math.round(size*(sea==='auto'||sea==null?profile[0]+variation:1-sea));
+ const broken=['archipelago','shattered','fractious'].includes(template);
+ const count=broken?5+Math.floor(random()*4):template==='continents'?2+Math.floor(random()**2*3):template==='oldWorld'?2:1;
+ const angle=random()*Math.PI*2;
+ const cores=[];
+ for(let i=0;i<count;i++){
+  // Stagger the axes and alternate the long and short coasts.
+  const a=angle+i*2*Math.PI/count;
+  const x=count===1?.5:count===2?.26+.48*i:.5+.31*Math.cos(a);
+  const y=count===1?.5:count===2?.5+.12*Math.sin(a):.5+.29*Math.sin(a);
+  const weight=template==='oldWorld'?(i?1:2.4):.65+random()*.75;
+  cores.push({x:x*W,y:y*H,weight});
+ }
+ const sum=cores.reduce((s,p)=>s+p.weight,0);
+ const warpX=field(H*.32),warpY=field(H*.27),bay=field(H*.12),detail=field(H*.039);
+ const X=new Float32Array(size),Y=new Float32Array(size),rough=new Float32Array(size);
+ const owner=new Int16Array(size),blocked=new Uint8Array(size),relief=h.slice();
+ for(const c of cells){
+  const {id:i,x,y}=c;
+  X[i]=x+H*.055*warpX(x,y);Y[i]=y+H*.055*warpY(x,y);
+  rough[i]=bay(x,y)*.23+detail(x,y)*.105+relief[i]*.003;
+  blocked[i]=c.near.includes(null)?1:0;
+  h[i]=0;
+ }
+ const heap=new CellHeap(size),seen=new Int16Array(size),score=new Float32Array(size);
+ let serial=0,total=0;
+ function grow(p,target,rng,main=false){
+  const radius=Math.sqrt(target*2.598/Math.PI),axes=[];
+  const heading=count===1&&main?(rng()-.5)*.7:rng()*Math.PI;
+  function branch(x,y,a,length,width){
+   const dx=Math.cos(a)*length,dy=Math.sin(a)*length;
+   axes.push({x,y,dx,dy,len2:length**2,width});
+   return [x+dx,y+dy];
+  }
+  const round=main&&template==='volcano';
+  for(const sign of [0,Math.PI]){
+   const a=heading+sign+(rng()-.5)*.65;
+   const [x,y]=branch(p.x,p.y,a,radius*(round?.23:.6+rng()*.5),1);
+   if(main&&!round){
+    branch(x,y,a+(rng()-.5)*1.7,radius*(.3+rng()*.45),.56);
+    // Tapered side arms form peninsulas, with bays between them.
+    for(const side of [-1,1]){
+     const t=rng();
+     branch(p.x+(x-p.x)*t,p.y+(y-p.y)*t,a+side*(.8+rng()),radius*(.45+rng()*.65),.36+rng()*.32);
+    }
+   }
+  }
+  const warp=Math.min(1,radius/(H*.17));
+  serial++;heap.length=0;heap.pos.fill(-1);heap.cost.fill(Infinity);
+  function offer(c){
+   if(!c||blocked[c.id]||seen[c.id]===serial)return;
+   const i=c.id;seen[i]=serial;
+   const x=c.x+(X[i]-c.x)*warp,y=c.y+(Y[i]-c.y)*warp;
+   let d=Infinity;
+   for(const b of axes){
+    const u=x-b.x,v=y-b.y,t=Math.max(0,Math.min(1,(u*b.dx+v*b.dy)/b.len2));
+    d=Math.min(d,((u-t*b.dx)**2+(v-t*b.dy)**2)/(b.width*(1-.32*t))**2);
+   }
+   const edge=Math.min(c.x,W-c.x,c.y,H-c.y);
+   score[i]=Math.sqrt(d)/radius-rough[i]+Math.max(0,1-edge/(H*.12))**2*2;
+   heap.offer(i,score[i]);
+  }
+  let first=p.id;
+  if(first==null){
+   let best=Infinity;
+   for(const c of cells)if(!blocked[c.id]){
+    const d=(c.x-p.x)**2+(c.y-p.y)**2;
+    if(d<best){first=c.id;best=d}
+   }
+  }
+  offer(cells[first]);
+  const land=[];
+  while(heap.length&&land.length<target){
+   const i=heap.pop(),c=cells[i];owner[i]=serial;land.push(i);
+   for(const n of c.near)offer(n);
+  }
+  if(!main&&land.length<4){
+   for(const i of land)owner[i]=0;
+   return;
+  }
+  const limit=score[land.at(-1)];
+  for(const i of land){
+   const c=cells[i];blocked[i]=1;
+   for(const n of c.near)if(n)blocked[n.id]=1;
+   const inland=Math.max(0,limit-score[i]);
+   const uplift=round?77*Math.max(0,1-Math.hypot(c.x-p.x,c.y-p.y)/radius):
+    (inland*(main?23:15)+Math.max(0,relief[i]-20)*.86)*(template==='lowIsland'?.43:1);
+   h[i]=Math.min(100,SEA_LEVEL+uplift);
+  }
+  total+=land.length;
+ }
+ // Protect the other nuclei from the first expansion, then release their buffers.
+ for(const p of cores){
+  p.target=Math.round(budget*profile[1]*p.weight/sum);
+  for(const c of cells)if(!blocked[c.id]&&cores.some(q=>q!==p&&!q.done&&
+   (c.x-q.x)**2+(c.y-q.y)**2<budget*profile[1]*q.weight/sum*.44))blocked[c.id]=2;
+  grow(p,p.target,random,true);p.done=true;
+  for(let i=0;i<size;i++)if(blocked[i]===2)blocked[i]=0;
+ }
+ // Place islands only in open sea. Distance from the mainland determines
+ // whether a site can host a split-off island, a coastal group or a volcanic arc.
+ const dist=seaDistances(cells,h),scale=rows/112;
+ function site(lo,hi,aim){
+  let best=Infinity,chosen;
+  const x=aim?.x??islands()*W,y=aim?.y??islands()*H;
+  for(const c of cells){
+   const i=c.id;
+   if(blocked[i]||dist[i]<lo||dist[i]>hi)continue;
+   const d=(x-c.x)**2+(y-c.y)**2;
+   if(d<best){best=d;chosen=c}
+  }
+  return chosen;
+ }
+ const reserve=budget-total;
+ for(const proportion of [.37,.21,.12]){
+  const target=Math.round(reserve*proportion),r=Math.sqrt(target/Math.PI);
+  const p=site(Math.max(2,r*.8),r*1.6+4);
+  if(p&&target>0)grow(p,target,islands);
+ }
+ for(let chain=0;chain<4&&total<budget;chain++){
+  const base=chain===0?site(13*scale,Infinity):site(2,9*scale);
+  if(!base)continue;
+  const a=islands()*6.28,step=H*(.04+islands()*.035);
+  for(let j=0;j<7&&total<budget;j++){
+   const t=j-3,aim={x:base.x+step*t*Math.cos(a+t*.14),y:base.y+step*t*Math.sin(a+t*.14)};
+   const p=site(2,Infinity,aim);
+   if(!p||Math.hypot(p.x-aim.x,p.y-aim.y)>step)continue;
+   const target=Math.min(budget-total,Math.round(reserve*(.014+islands()*.021)));
+   if(target>=4)grow(p,target,islands);
+  }
+ }
+ // If the arcs ran out of room, spend the balance on a separate oceanic island.
+ if(budget-total>=4){
+  const p=site(4,Infinity);
+  if(p)grow(p,budget-total,islands);
+ }
+ return {owner,mainCount:broken||['highIsland','lowIsland','volcano'].includes(template)?0:count};
+}
+
+function seaDistances(cells,h){
+ const queue=new Int32Array(cells.length),dist=new Int32Array(cells.length).fill(-1);
+ let tail=0;
+ for(const c of cells)if(h[c.id]>=SEA_LEVEL){queue[tail++]=c.id;dist[c.id]=0}
+ for(let j=0;j<tail;j++){
+  const i=queue[j];
+  for(const n of cells[i].near)if(n&&dist[n.id]<0){dist[n.id]=dist[i]+1;queue[tail++]=n.id}
+ }
+ // Only water reachable from the open boundary can host an offshore island.
+ const open=new Uint8Array(cells.length);tail=0;
+ for(const c of cells)if(dist[c.id]>0&&c.near.includes(null)){
+  open[c.id]=1;queue[tail++]=c.id;
+ }
+ for(let j=0;j<tail;j++)for(const n of cells[queue[j]].near){
+  if(n&&dist[n.id]>0&&!open[n.id]){open[n.id]=1;queue[tail++]=n.id}
+ }
+ for(let i=0;i<cells.length;i++)if(!open[i])dist[i]=-1;
+ return dist;
+}
+
+function generateHeightmap(cells,cols,rows,random,template,sea='auto',seed=random()*4294967296>>>0){
+ const noise=terrainStream(seed^0x51ee42);
+ const field=scale=>terrainField(scale,noise);
  const aliases={'high-island':'highIsland','low-island':'lowIsland',pangaea:'pangea','old-world':'oldWorld','continents-main':'continents'};
  template=aliases[template]||template;
  if(template==='random'){
@@ -407,7 +586,16 @@ function generateHeightmap(cells,cols,rows,random,template,sea){
    default:addTerrain(tool,a,b,x,y);
   }
  }
- if(sea!=null&&sea!=='auto'&&Number.isFinite(+sea)){
+ const plan=buildLand(cells,cols,rows,heights,template,sea,seed,field);
+ if(template==='atoll'){
+  const noise=field(rows*.22),fraction=sea==='auto'?.068:1-sea;
+  const radius=.36,half=fraction/(4*Math.PI*radius);
+  for(const c of cells){
+   const x=c.x/W-.5,y=c.y/H-.5;
+   const d=Math.abs(Math.hypot(x,y)-radius+.023*noise(c.x,c.y));
+   heights[c.id]=x>0&&Math.abs(y)<.012?14:lim(20+10*(1-d/half));
+  }
+ }else if(!plan&&sea!=null&&sea!=='auto'&&Number.isFinite(+sea)){
   const counts=new Uint32Array(101);
   for(const h of heights)counts[h]++;
   let best=Infinity,delta=0,water=0;
@@ -420,10 +608,37 @@ function generateHeightmap(cells,cols,rows,random,template,sea){
   }
   modify('all',delta,1);
  }
- markFeatures(cells,heights,template);
+ markFeatures(cells,heights,template,plan);
+ oceanFloor(cells,rows,field);
 }
 
-function markFeatures(cells,h,template){
+// Propagate coastal steepness out to sea. A shelf ends at the 200 m contour.
+function oceanFloor(cells,rows,field){
+ const bottom=field(rows*.23),banks=field(rows*.08),scale=rows/112;
+ const slope=new Float32Array(cells.length),queue=[];
+ for(const c of cells)if(c.ocean&&c.coastDist===-1){
+  for(const n of c.near)if(n&&n.h>=SEA_LEVEL)slope[c.id]=Math.max(slope[c.id],n.h-SEA_LEVEL);
+  queue.push(c);
+ }
+ const seen=new Uint8Array(cells.length);
+ for(const c of queue){
+  const d=-c.coastDist;
+  let sum=0,count=0;
+  for(const n of c.near)if(n?.ocean){
+   if(n.coastDist===1-d){sum+=slope[n.id];count++}
+   if(!seen[n.id]&&n.coastDist===-d-1){queue.push(n);seen[n.id]=1}
+  }
+  if(count)slope[c.id]=sum/count;
+  const ridge=bottom(c.x,c.y),bank=banks(c.x,c.y);
+  const width=Math.max(.65,4.6+2.3*ridge+1.2*bank-slope[c.id]*.17)*scale;
+  const depth=d<=width?15+185*(d/width)**1.6:
+   200+(3700-850*ridge-260*bank)*(1-Math.exp(-(d-width)/(5*scale)));
+  c.height=-Math.round(depth);c.shallow=c.height>=-200;
+  c.h=Math.max(0,Math.floor(20/(1+depth/220)));
+ }
+}
+
+function markFeatures(cells,h,template,plan){
  const size=cells.length,queue=new Int32Array(size),ids=new Int32Array(size);
  const t=new Int16Array(size);
  function markupGrid(){
@@ -489,15 +704,30 @@ function markFeatures(cells,h,template){
    }
   }
  }
- const initial=markupGrid();
+ const initial=markupGrid(),before=plan&&h.slice();
  addDeepDepressionLakes(initial);
  if(template!=='atoll')openNearSeaLakes(initial);
- const features=markupGrid();
+ let features=markupGrid();
+ if(plan){
+  // Opening a coastal lake must not split a peninsula or sever an island.
+  const parts=new Map(),split=new Set();
+  for(const c of cells)if(h[c.id]>=SEA_LEVEL){
+   const owner=plan.owner[c.id],id=ids[c.id];
+   if(parts.has(owner)&&parts.get(owner)!==id)split.add(owner);
+   parts.set(owner,id);
+  }
+  if(split.size){
+   for(let i=0;i<size;i++)if(split.has(plan.owner[i]))h[i]=before[i];
+   features=markupGrid();
+  }
+ }
+ for(const c of cells)if(h[c.id]>=SEA_LEVEL&&c.near.some(n=>n&&features[ids[n.id]].type==='ocean'))features[ids[c.id]].marine=true;
  for(let id=1;id<features.length;id++){
   const f=features[id];
-  const enclosed=!f.border&&features[ids[f.start-1]]?.type==='lake';
+  const enclosed=!f.border&&!f.marine;
+  const continent=plan?plan.owner[f.start]<=plan.mainCount:template!=='atoll'&&f.count>size/10;
   f.kind=f.type==='ocean'?'海洋':f.type==='lake'?(f.count>size/1000?'大湖':'小湖'):
-   enclosed?'湖心岛':f.count>size/10?'大陆':f.count>size/1000?'岛屿':'小岛';
+   enclosed?'湖心岛':continent?'大陆':f.count>size/1000?'岛屿':'小岛';
  }
  let tail=0;
  for(let i=0;i<size;i++)if(t[i])queue[tail++]=i;
@@ -519,10 +749,8 @@ function markFeatures(cells,h,template){
 }
 
 // Point-up hexagons, odd rows offset east. Heights in metres, rainfall in mm/year.
-function geography(cols, rows, random, {sea='auto', heat=0, rain=1, template='continents'}={}) {
- const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
- // Smooth gradient noise on a triangular lattice, sampled in world space.
- function field(size){
+// Smooth gradient noise on a triangular lattice, sampled in world space.
+function terrainField(size,random){
   const gradients=Array.from({length:1024},()=>{
    const a=random()*Math.PI*2;return [Math.cos(a),Math.sin(a)];
   });
@@ -542,7 +770,10 @@ function geography(cols, rows, random, {sea='auto', heat=0, rain=1, template='co
     contribution(i+1,j+1,x-1+2*unskew,y-1+2*unskew));
   };
  }
- const wind=field(42),humidity=field(20),localMoisture=field(8);
+function geography(cols, rows, random, {sea='auto', heat=0, rain=1, template='continents'}={}) {
+ const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
+ const seed=random()*4294967296>>>0;
+ const wind=terrainField(42,random),humidity=terrainField(20,random),localMoisture=terrainField(8,random);
  const cells=Array.from({length:cols*rows},(_,id)=>{
   const q=id%cols,r=Math.floor(id/cols);
   return {id,q,r,x:(q+(r%2)*.5+.5)*Math.sqrt(3),y:1+r*1.5,lat:Math.abs((r+.5)/rows*2-1),
@@ -556,11 +787,10 @@ function geography(cols, rows, random, {sea='auto', heat=0, rain=1, template='co
   c.near=[east?null:cells[i-cols+k]??null,right?cells[i+1]:null,east?null:cells[i+cols+k]??null,
    west?null:cells[i+cols+k-1]??null,left?cells[i-1]:null,west?null:cells[i-cols+k-1]??null];
  }
- generateHeightmap(cells,cols,rows,random,template,sea);
+ generateHeightmap(cells,cols,rows,terrainStream(seed^0x84ab313),template,sea,seed);
  for(const c of cells){
   const h=c.h;
-  c.height=h>=SEA_LEVEL?(h-18)**2:h?Math.round((h-20)/h*50):-990;
-  c.shallow=c.ocean&&(c.coastDist===-1||c.coastDist===-2||c.coastDist===-3&&h>=14);
+  if(!c.ocean)c.height=h>=SEA_LEVEL?(h-18)**2:h?Math.round((h-20)/h*50):-990;
   c.water=c.lake;
   c.relief=c.height>2000?'山脉':c.height>950?'丘陵':'平原';
   c.temp=Math.round(30-51*c.lat**1.55+heat+4*wind(c.q,c.r)-Math.max(0,c.height)*.006);

@@ -18,11 +18,11 @@ function nameWorld(land,sites,cultures,realms,random){
  const own=(t)=>pick(t.roots)+pick(t.ends);
  const order=shuffled(traditions,random);
  cultures.forEach((k,i)=>{
-  const t=k.tradition=order[i%order.length];
-  k.name=pick(t.people.filter(n=>!seenPeople.has(n)));seenPeople.add(k.name);
+  const t=k.tradition=order[(k.group??i)%order.length];
+  k.name??=pick(t.people.filter(n=>!seenPeople.has(n)))||own(t);seenPeople.add(k.name);
   k.families=shuffled(t.roots.flatMap(a=>t.ends.map(b=>a+b)),random).filter(n=>!/(.)\1/.test(n)&&n!==k.name);
  });
- const tradition=c=>cultures[c.culture]?.tradition||order[0];
+ const tradition=c=>order[c.featureId%order.length];
  const sea=c=>c.near.some(n=>n?.ocean);
  const cold=c=>c.temp<6;
  const high=c=>c.relief!=='平原'||c.near.some(n=>n?.relief==='山脉'&&n.height>0);
@@ -36,19 +36,10 @@ function nameWorld(land,sites,cultures,realms,random){
   return '长原/朗菲尔德 丰野/费尔登 金穗/奥雷亚 大平原/格兰平原';
  }
  const qualifiers=words('东 西 南 北 上 下 远 内 外 新 旧 大');
- function regionName(c){
-  for(const s of shuffled(words(geographic(c)),random))if(take(pair(s)))return pair(s);
-  const k=cultures[c.culture];
-  for(const prefix of qualifiers){
-   const name=[prefix+pair(words(geographic(c))[0])[0],k.families.find(s=>!used.has(s))];
-   if(take(name))return name;
-  }
- }
  for(const k of cultures){
-  k.region=regionName(k.origin);
-  k.phonetic=k.name;k.meaning=k.region[0];
+  k.phonetic??=k.name;k.meaning??=k.name;
+  k.region=pair(words(geographic(k.origin))[0]);
  }
- for(const c of land)c.region=cultures[c.culture]?.region;
  const featureNames=new Set(),translated=new Set();
  const first=words('白 苍 赤 青 玄 金 银 碧 霜 雪 风 雾 云 星 月 暮 晨 霞 长 远 暗 明 寒 秋 春 夏 冬 龙 鹰 鹿 鹤 松 柏 石 玉 铁');
  const last=words('岩 沙 泉 露 雨 鸣 岚 影 光 辉 羽 角 冠 狐 狼 隼 雁 帆 舟 苇 棘 梨 杉 桦 槐 柳 桥 堡 塔 钟 鼓 旗 盾 牙 爪 心');
@@ -100,7 +91,7 @@ function nameWorld(land,sites,cultures,realms,random){
  const directions=words('上 下 东 西 南 北 新 旧');
  const ordered=[...sites].sort((a,b)=>Number(!!b.capital)-Number(!!a.capital)||a.rank-b.rank||b.population-a.population);
  for(const c of ordered){
-  const t=cultures[c.culture].tradition,city=c.rank===0,village=c.rank===2;
+  const t=tradition(c),city=c.rank===0,village=c.rank===2;
   const harsh=cold(c)||c.type==='荒漠';
   const ends=city?['城','堡','庭']:village?['村','村','庄']:['镇','集'];
   const local=[];
