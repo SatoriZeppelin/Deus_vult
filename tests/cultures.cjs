@@ -2,7 +2,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
 const read=f=>fs.readFileSync(path.join(__dirname,'..',f),'utf8');
 const html=read('index.html'),elements={};
-const noop=()=>{},ctx=new Proxy({measureText:()=>({width:16})},{get:(obj,key)=>obj[key]??noop});
+const noop=()=>{},ctx=new Proxy({measureText:()=>({width:16}),createRadialGradient:()=>({addColorStop:noop})},{get:(obj,key)=>obj[key]??noop});
 const canvas={clientWidth:1100,clientHeight:620,getContext:()=>ctx,setPointerCapture:noop};
 for(const [,id] of html.matchAll(/id="([^"]+)"/g))elements[id]={style:{},value:'',children:Array.from({length:4},()=>({setAttribute:noop})),querySelector:()=>canvas,querySelectorAll:()=>[],reportValidity:noop};
 const document={getElementById:id=>elements[id],createElement:()=>canvas};
@@ -18,14 +18,55 @@ const strong={strong:true},normal={strong:false};
 assert.equal(assimilationCount(1000,.5,4000,strong,normal),198);
 assert.equal(assimilationCount(1000,.5,4000,strong,strong),110);
 assert.equal(assimilationCount(1000,.5,4000,normal,strong),110);
-const api=new Function('document','window','innerWidth','devicePixelRatio','Path2D','ResizeObserver','requestAnimationFrame',src.replace(/\}\)\(\);\s*$/,`return {state:()=>({cultures,cells,sites,focusMain,era,scale,cx,cy}),culturePaint}})();`).replace('(() => {','return (() => {'))(document,{addEventListener:noop},1100,1,class {lineTo(){}closePath(){}moveTo(){}},class {observe(){}},f=>{render=f;return 1});
+const api=new Function('document','window','innerWidth','devicePixelRatio','Path2D','ResizeObserver','requestAnimationFrame',src.replace(/\}\)\(\);\s*$/,`return {state:()=>({cultures,cells,sites,focusMain,era,scale,cx,cy,routes}),culturePaint}})();`).replace('(() => {','return (() => {'))(document,{addEventListener:noop},1100,1,class {lineTo(){}closePath(){}moveTo(){}},class {observe(){}},f=>{render=f;return 1});
 const set=(id,value)=>elements[id].value=value;
 set('rain','1');set('heat','0');set('template','continents');set('sea','auto');set('seed','A7K2M9Q4');
 let signature;
 for(const size of ['192x112','240x140','300x175','360x210','192x112']){
  set('mapSize',size);
  if(!signature)elements['atlas-open'].onclick();else elements.climateControls.onchange();render();
- const {cultures:k,cells,sites,scale,cx,cy}=api.state();
+ const {cultures:k,cells,sites,scale,cx,cy,routes}=api.state();
+ assert(cells.every(c=>c.road===(c.roadKind>0)&&c.river===(c.riverGrade>0)));
+ assert(sites.every(c=>!c.port||c.rank<2&&cells[c.haven].ocean));
+ for(const c of cells)if(c.river&&c.down.river)assert(c.riverGrade<=c.down.riverGrade);
+ for(const [a,b,kind] of routes){
+  if(a.river===b.river||Math.max(a.riverGrade,b.riverGrade)<2)continue;
+  assert(kind===2||a.population&&a.rank<2||b.population&&b.rank<2);
+ }
+ const realms=[...new Set(sites.map(c=>c.realm).filter(Boolean))];
+ assert(sites.every(c=>c.realm),'Every inhabited settlement must belong to a realm');
+ const villages=sites.filter(c=>c.rank===2),castles=sites.filter(c=>c.castle);
+ const rural=realms.filter(r=>r.seats[0].castle);
+ assert(castles.length&&castles.every(c=>c.population>0&&c.meaning.endsWith('堡')));
+ assert(cells.every(c=>!c.castle||sites.includes(c)));
+ assert(rural.some(r=>!r.cities&&!r.towns&&r.castles===1&&r.villages>=3));
+ assert(rural.every(r=>r.villages>0));
+ const degree=new Int32Array(cells.length);
+ const borders=routes.filter(([a,b])=>a.realm!==b.realm);
+ assert(borders.length<routes.length*.1&&borders.every(([, ,kind])=>kind===2));
+ for(const [a,b] of routes){degree[a.id]++;degree[b.id]++;assert(a.realm&&b.realm)}
+ assert(cells.every(c=>c.road===(degree[c.id]>0)&&(degree[c.id]!==1||c.rank<2&&c.population)));
+ const isolated=villages.filter(c=>!c.road).length;
+ assert(isolated>villages.length*.7);
+ console.log('castles/capitals',castles.length,rural.length,'off-road villages',isolated,villages.length,'border edges',borders.length,routes.length);
+ const land=cells.filter(c=>c.height>0).length;
+ assert(realms.length>12);
+ assert(realms.some(r=>r.imperial&&r.form==='帝国'));
+ const forms=new Set('帝国 王国 联合王国 大公国 公国 侯国 伯国 领地 选帝侯国 联盟 邦联 氏族领 部落 汗国 共和国 城邦 自由市'.split(' '));
+ for(const key of ['meaning','phonetic','color'])assert.equal(new Set(realms.map(r=>r[key])).size,realms.length);
+ for(const r of realms){
+  assert(r.seats.every(c=>c.realm===r&&c.capital&&c.rank<2));
+  assert(r.holdings.has(r.core));
+  assert([...r.cultureShares.values()].every(v=>v>0&&v<=1));
+  assert(forms.has(r.form));
+  if(r.form==='公国')assert(r.area<Math.min(land*.03,360));
+  if(r.form==='大公国')assert(r.area>=Math.min(land*.03,360)&&r.area<Math.min(land*.04,480));
+  if(r.form==='共和国'){
+   assert.equal(r.cities,1);assert.equal(r.seats[0].rank,0);
+   assert(r.towns<=2&&r.area<=120&&r.area<land*.01&&r.holdings.size===1);
+  }
+ }
+ console.log(size,'realms',realms.length,'republic areas',realms.filter(r=>r.form==='共和国').map(r=>r.area));
  const total=cells.reduce((s,c)=>s+c.ruralPop+(c.population||0),0);
  assert.equal(total,k.reduce((s,c)=>s+c.population,0));
  assert.equal(k.frames.length,13);assert.equal(k.ledger.length,60);
@@ -58,7 +99,8 @@ for(const size of ['192x112','240x140','300x175','360x210','192x112']){
  }
  console.log(size,'groups',k.groups.length,'mains',k.mains.length,'living leaves',k.filter(x=>x.alive).length,'first crossings',k.filter(x=>x.crossed).length,'population',total);
  if(size!=='192x112')continue;
- const result=JSON.stringify([powers.map(m=>m.id),k.frames.map(f=>f.pop)]);if(signature)assert.equal(signature,result);signature=result;
+ const result=JSON.stringify([powers.map(m=>m.id),k.frames.map(f=>f.pop),realms.map(r=>r.name),cells.map(c=>c.realm?.seats[0].id)]);
+ if(signature)assert.equal(signature,result);signature=result;
  elements.layers.children[1].onclick();render();
  assert.match(elements.focusLabel.textContent,/★ 强势文化/);
  assert.match(elements.lineage.innerHTML,/★/);

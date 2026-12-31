@@ -779,7 +779,7 @@ function geography(cols, rows, random, {sea='auto', heat=0, rain=1, template='co
   return {id,q,r,x:(q+(r%2)*.5+.5)*Math.sqrt(3),y:1+r*1.5,lat:Math.abs((r+.5)/rows*2-1),
    shade:random(),near:null,h:0,ocean:false,lake:false,shallow:false,featureId:0,landKind:'',
    coastDist:0,coast:false,haven:null,harbor:0,height:0,relief:'',temp:0,rain:0,flux:0,flow:0,
-   river:false,confluence:0,water:false,down:null,spill:0,suitability:0,ruralPop:0,road:false,port:false};
+   river:false,riverGrade:0,confluence:0,water:false,down:null,spill:0,suitability:0,ruralPop:0,road:false,roadKind:0,port:false};
  });
  for(const c of cells){
   const i=c.id,k=c.r%2,left=c.q>0,right=c.q<cols-1;
@@ -849,6 +849,7 @@ function geography(cols, rows, random, {sea='auto', heat=0, rain=1, template='co
   const c=cells[order[--count]],d=c.down;
   if(d)d.flux+=c.flux;
   c.flow=c.flux;c.river=!!d&&c.flux>=15;
+  if(c.river)c.riverGrade=c.flow>=105?3:c.flow>=42?2:1;
   if(c.river){
    d.confluence+=Math.min(largestFlow[d.id],c.flux);
    largestFlow[d.id]=Math.max(largestFlow[d.id],c.flux);

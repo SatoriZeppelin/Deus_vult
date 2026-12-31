@@ -69,11 +69,20 @@ function nameWorld(land,sites,cultures,realms,random){
  }
  for(const c of land)if(!c.feature)c.feature=c.near.find(n=>n?.river||n?.relief==='山脉')?.feature;
  for(const r of realms){
-  const seat=r.seats[0],k=cultures[seat.culture];
+  const seat=r.seats[0],k=cultures.mains?dominantBranch(cultures,seat.cultureMix):cultures[seat.culture];
   const regional=[k.region,...words(geographic(seat)).map(pair)];
   const roots=[...(random()<.4?[[k.meaning,k.phonetic]]:[]),...regional,
    ...qualifiers.map((prefix,i)=>[prefix+k.meaning,k.families[i]])];
-  const [a,b]=roots.find(([a,b])=>!used.has(a+r.form)&&!used.has(b+r.form)&&!realms.some(o=>o.root===a));
+  const available=([a,b])=>!used.has(a)&&!used.has(b)&&!used.has(a+r.form)&&!used.has(b+r.form);
+  let choice=roots.find(available);
+  for(let i=0;!choice&&i<first.length*last.length;i++){
+   const j=(seat.id+i)%(first.length*last.length);
+   const root=first[j%first.length]+last[Math.floor(j/first.length)];
+   const family=k.families[j%k.families.length];
+   const candidate=[root,i<k.families.length?family:family+k.tradition.ends[Math.floor(i/k.families.length)%k.tradition.ends.length]];
+   if(available(candidate))choice=candidate;
+  }
+  const [a,b]=choice;
   r.root=a;r.meaning=a+r.form;r.phonetic=b+r.form;used.add(a);used.add(b);used.add(r.meaning);used.add(r.phonetic);
  }
  const tales=words('断誓城 归王城 余烬堡 长守堡 誓约庭 王陨城 破晓城 无眠城 赎罪城 圣恩城 七钟城 白鹿庭');
@@ -98,6 +107,7 @@ function nameWorld(land,sites,cultures,realms,random){
   if(sea(c)){local.push(...shore);ends.push(city?'港':'湾')}
   if(c.river||c.coast&&!sea(c)){local.push(...water);ends.push('渡');if(c.river)ends.push('桥')}
   if(high(c)){local.push(...rock);ends.push(city?'关':'岭')}
+  if(c.castle)ends.splice(0,ends.length,'堡');
   if(cold(c))local.push(...frost);
   if(c.type==='荒漠')local.push(...dry);
   if(!harsh&&!city)local.push(...trees,...(c.fertility>=40?crops:[]));

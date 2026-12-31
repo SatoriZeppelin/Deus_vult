@@ -21,7 +21,7 @@ const historical=()=>layer===1&&era!==12;
 const snapshot=()=>cultures.frames[era];
 const localMix=c=>era===12?c.cultureMix:cultureCell(snapshot(),c).mix;
 let cultures=[];
-const kinds=['城市','城镇','村庄'],marks=['◆','■','●'],steps=[1,2.5,6];
+const kinds=['城市','城镇','村庄','城堡'],marks=['◆','■','●'],steps=[1,2.5,6];
 const distance=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const corners=Array.from({length:6},(_,i)=>[Math.sin(i*Math.PI/3),-Math.cos(i*Math.PI/3)]);
 const tile=new Path2D();corners.forEach(([x,y])=>tile.lineTo(x,y));tile.closePath();
@@ -63,17 +63,16 @@ function generate(seed){
  legendLayer=-1;
  scoreCells(cells,land);
  sites=placeSettlements(cells,land,terrainStream(state^0x1da21));
+ placeCastles(sites,terrainStream(state^0x63617374));
  const network=layRoutes(sites,cells);
  cultures=evolveCultures(cells,sites,terrainStream(state^0x562f00),network,terrainStream(state^0x5aa917));
- if(sites.some(c=>!c.population)){
-  for(const c of cells){c.road=false;c.shipping=false;if(c.rank!=null&&!c.population)c.port=false}
-  sites=sites.filter(c=>c.population);
-  ({roads:routes,seaRoutes}=layRoutes(sites,cells));
- }else ({roads:routes,seaRoutes}=network);
- const totals=[0,0,0];
- for(const c of sites)totals[c.rank]++;
+ for(const c of sites)if(!c.population)c.port=c.castle=false;
+ sites=sites.filter(c=>c.population);
+ const totals=[0,0,0,0];
+ for(const c of sites)totals[c.castle?3:c.rank]++;
  const percent=key=>(100*cells.filter(c=>c[key]).length/cells.length).toFixed(1)+'%';
- realms=settleRealms(sites,cells);
+ realms=settleRealms(sites,cells,cultures,terrainStream(state^0x7265616c));
+ ({roads:routes,seaRoutes}=layRoutes(sites,cells));
  nameWorld(land,sites,cultures,realms,terrainStream(state^0x57a37b19));
  el('lineage').value='';
  applyNames();
@@ -141,11 +140,12 @@ function inspect(){
  const shore=c.harbor===1?'天然良港':c.harbor?'海湾':c.coast?'湖岸':'';
  const lines=[
   [position,c.landKind,...area,shore,c.port?'港口':''].filter(Boolean).join(' · '),
-  c.name&&`${c.name}（${c.capital?'★ 首都':kinds[c.rank]}） · ${c.trade} · ${c.nameOrigin} · ${c.population.toLocaleString()} 人`,
+  c.name&&`${c.name}（${c.castle?'城堡':kinds[c.rank]}${c.capital?' · 首都':''}） · ${c.trade} · ${c.nameOrigin} · ${c.population.toLocaleString()} 人`,
   `乡村人口 ${c.ruralPop.toLocaleString()} · 总人口 ${(c.ruralPop+(c.population||0)).toLocaleString()} · 宜居度 ${c.suitability}%`,
   k&&`${k.name}文化 · ${k.archetype} · ${k.custom}`,
   realm?`${realm.name} · ${realm.shared?'分权共都':'首都'} ${realm.seats.map(s=>s.name).join('、')}`:'无主之地',
-  [c.type,c.relief,c.road?'道路':'',c.confluence?'河流交汇':c.river?'河流':'',`海拔 ${c.height} 米`].filter(Boolean).join(' · '),
+  c.capital&&realm&&`辖境：${realm.cities} 城市 · ${realm.towns} 城镇 · ${realm.castles} 城堡 · ${realm.villages} 村庄`,
+  [c.type,c.relief,['','泥路','石路'][c.roadKind],['','溪流','河流','大河'][c.riverGrade],c.confluence?'河流交汇':'',`海拔 ${c.height} 米`].filter(Boolean).join(' · '),
   `柯本 ${climateName(c.climate)} · 年均 ${c.temp}°C · 年降水 ${c.rain} mm`,
   `生长季 ${c.season} 天 · 肥力 ${c.fertility}%`
  ];
@@ -186,9 +186,9 @@ function render(){
   el('legend').style.gridTemplateColumns=layer>=2?'1fr':'';
   el('legend').innerHTML=Object.entries(legend).map(([k,v])=>`<span><i style="background:${v}"></i>${k}</span>`).join('');
  }
- const show=['cities','towns','villages'].map(id=>el(id).checked);
+ const show=['cities','towns','villages','castles'].map(id=>el(id).checked);
  const capitals=el('capitals').checked;
- const shown=c=>!historical()&&(c.capital?capitals:show[c.rank]&&(c.rank<=level||c===selected));
+ const shown=c=>!historical()&&(c.capital?capitals:show[c.castle?3:c.rank]&&(c.rank<=level||c===selected));
  ctx.resetTransform();ctx.clearRect(0,0,canvas.width,canvas.height);
  paintChunks();
  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.lineCap='round';
@@ -227,6 +227,46 @@ function paintChunks(){
   }
  }
 }
+function surface(ctx,c,scale,base){
+ const land=c.height>0;
+ const light=land?clamp(((c.near[1]?.height??c.height)-(c.near[4]?.height??c.height))/3500,-.21,.21):0;
+ const tint=light+(c.shade-.5)*.075;
+ ctx.globalAlpha=Math.abs(tint);ctx.fillStyle=tint>0?'#fff6cd':'#182c32';ctx.fill(tile);ctx.globalAlpha=1;
+ const edges=c.near.filter(n=>n&&(land?n.height>0&&n.type!==c.type:c.ocean&&n.ocean&&n.shallow!==c.shallow));
+ if(!edges.length&&scale<6)return;
+ ctx.save();ctx.clip(tile);
+ for(const n of edges){
+  const color=land?terrain[n.type]:n.shallow?'#51969e':'#244b66';
+  const g=ctx.createRadialGradient(n.x-c.x,n.y-c.y,0,n.x-c.x,n.y-c.y,1.72);
+  g.addColorStop(0,color);g.addColorStop(.5,color+'80');g.addColorStop(1,color+'00');
+  ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);
+ }
+ if(scale>=6){
+  const random=terrainStream(Math.floor(c.shade*4294967296));
+  ctx.lineWidth=Math.max(.025,.65/scale);
+  for(let i=0;i<(land?6:2);i++){
+   const x=random()*1.8-.9,y=random()*1.8-.9;
+   let type=c.type;
+   for(const n of edges)if((n.x-c.x)*x+(n.y-c.y)*y>1+random()*.7)type=n.type;
+   ctx.beginPath();ctx.strokeStyle=i%2?'#203c3266':'#fff5c762';
+   if(!land||type==='湿地'||type==='荒漠'){
+    ctx.strokeStyle=land?'#fff1b765':'#b2e9ed35';
+    ctx.moveTo(x-.18,y);ctx.quadraticCurveTo(x,y-.08,x+.18,y);
+   }else if(c.relief==='山脉'||type.endsWith('林')){
+    const h=c.relief==='山脉'?.24:.13;
+    ctx.moveTo(x-h,y);ctx.lineTo(x,y-h*1.45);ctx.lineTo(x+h,y);
+    if(type.endsWith('林')){ctx.moveTo(x,y-h);ctx.lineTo(x,y+.05)}
+   }else{
+    ctx.moveTo(x-.055,y-.08);ctx.lineTo(x,y);ctx.lineTo(x+.075,y-.11);
+   }
+   ctx.stroke();
+  }
+ }
+ ctx.restore();
+}
+function riverWidth(c,scale){
+ return Math.max([0,.65,1.15,1.85][c.riverGrade]/scale,Math.min(.43,.04+.018*Math.sqrt(c.flow)));
+}
 function makeChunk(x,y,unit,density,roads,rivers,shipping){
  const image=document.createElement('canvas');
  image.width=image.height=chunkSize+4;
@@ -243,48 +283,82 @@ function makeChunk(x,y,unit,density,roads,rivers,shipping){
   const bands=layer===1&&!sea?culturePaint(cultures,localMix(c),focusMain):[];
   const color=c.lake?'#609dae':sea?(c.shallow?'#51969e':'#244b66'):layer===3?(c.realm?.color??wild):layer===1?(bands[0]?.color??wild):layer===2?climates[c.climate]:terrain[c.type];
   ctx.fillStyle=ctx.strokeStyle=color;ctx.lineWidth=1/scale;ctx.stroke(tile);ctx.fill(tile);
+  if(layer===0)surface(ctx,c,scale,color);
   if(bands.length>1){
    ctx.save();ctx.clip(tile);ctx.rotate(Math.PI/4);
-   const period=clamp(8/scale,.27,1.05);
-   let offset=-2-((c.x+c.y)/Math.SQRT2)%period;
-   for(const part of bands.slice(1)){
-    const width=period*part.weight;ctx.fillStyle=part.color;
-    for(let x=offset;x<2;x+=period)ctx.fillRect(x,-2,width,4);
-    offset+=width;
-   }
+   const period=clamp(8/scale,.27,1.05);let offset=-2-((c.x+c.y)/Math.SQRT2)%period;
+   for(const part of bands.slice(1)){const width=period*part.weight;ctx.fillStyle=part.color;for(let px=offset;px<2;px+=period)ctx.fillRect(px,-2,width,4);offset+=width}
    ctx.restore();
   }
   if(showGrid()){ctx.strokeStyle='#11272959';ctx.lineWidth=.85/scale;ctx.stroke(tile)}
   if(!sea)c.near.forEach((n,i)=>{
    const edge=n?.height<=0?coast:layer===3&&n&&n.realm!==c.realm?border:null;
-   if(edge){const [a,b]=corners[i],[x,y]=corners[(i+1)%6];edge.moveTo(c.x+a,c.y+b);edge.lineTo(c.x+x,c.y+y)}
+   if(!edge)return;
+   const [a,b]=corners[i],[px,py]=corners[(i+1)%6];
+   edge.moveTo(c.x+a,c.y+b);
+   if(rivers&&c.river&&c.down===n&&n.height<=0){
+    const gap=Math.min(.43,riverWidth(c,scale)*.64+.6/scale);
+    edge.lineTo(c.x+(a+px)/2+(a-px)*gap,c.y+(b+py)/2+(b-py)*gap);
+    edge.moveTo(c.x+(a+px)/2-(a-px)*gap,c.y+(b+py)/2-(b-py)*gap);
+   }
+   edge.lineTo(c.x+px,c.y+py);
   });
   ctx.restore();
  }
- if(shipping){
-  ctx.save();ctx.beginPath();
-  for(const path of seaRoutes){
-   if(!path.some(visible))continue;
-   ctx.moveTo(path[0].x,path[0].y);
-   for(let i=1;i<path.length;i++)ctx.lineTo(path[i].x,path[i].y);
-  }
-  ctx.lineWidth=Math.max(.075,1.2/scale);ctx.strokeStyle='#caefe6ad';
-  ctx.setLineDash([4/scale,3/scale]);ctx.stroke();ctx.restore();
- }
  for(const [color,width] of [['#d7efd995',3],['#293e3c',1.2]]){ctx.strokeStyle=color;ctx.lineWidth=width/scale;ctx.stroke(coast)}
  if(layer===3){ctx.strokeStyle='#322936bb';ctx.lineWidth=1.4/scale;ctx.stroke(border)}
+ if(shipping){
+  const drawSea=(kind,styles)=>{
+   ctx.save();ctx.beginPath();
+   let has=false;
+   for(const path of seaRoutes){
+    if((path.kind||'trunk')!==kind||!path.some(visible))continue;
+    has=true;ctx.moveTo(path[0].x,path[0].y);
+    for(let i=1;i<path.length;i++)ctx.lineTo(path[i].x,path[i].y);
+   }
+   if(has)for(const [color,width,dash] of styles){
+    ctx.strokeStyle=color;ctx.lineWidth=width;ctx.setLineDash(dash);ctx.stroke();
+   }
+   ctx.restore();
+  };
+  drawSea('branch',[['#14334466',Math.max(.1,1.35/scale),[2.6/scale,2.8/scale]],['#bde8deaa',Math.max(.06,.9/scale),[2.6/scale,2.8/scale]]]);
+  drawSea('trunk',[['#102b3b8c',Math.max(.18,2.5/scale),[5.5/scale,3.2/scale]],['#eefcf6e6',Math.max(.11,1.55/scale),[5.5/scale,3.2/scale]]]);
+ }
  ctx.lineCap='round';
- if(rivers)for(const c of cells)if(c.river){
-  ctx.beginPath();ctx.moveTo(c.x,c.y);ctx.lineTo(c.down.x,c.down.y);
-  const width=Math.max(1/scale,Math.min(.36,.055+.013*Math.sqrt(c.flow)));
-  ctx.lineWidth=width+1/scale;ctx.strokeStyle='#244659a6';ctx.stroke();
-  ctx.lineWidth=width;ctx.strokeStyle='#73c5e2';ctx.stroke();
+ if(rivers){
+  // Shared midpoints make adjoining bends tangent; tributaries meet on the same outlet.
+  for(const pass of [0,1,2])for(const c of cells)if(c.river){
+   const d=c.down,g=c.riverGrade;
+   if(pass===2&&(g===1||scale<6))continue;
+   const width=riverWidth(c,scale),mouth=d.height<=0;
+   const end={x:(c.x+d.x)/2,y:(c.y+d.y)/2};
+   ctx.lineCap=mouth?'butt':'round';
+   const upstream=c.near.filter(n=>n?.river&&n.down===c);
+   ctx.beginPath();
+   if(!upstream.length){ctx.moveTo(c.x,c.y);ctx.lineTo(end.x,end.y)}
+   for(const n of upstream){
+    ctx.moveTo((n.x+c.x)/2,(n.y+c.y)/2);ctx.quadraticCurveTo(c.x,c.y,end.x,end.y);
+   }
+   ctx.lineWidth=[width*1.28+.55/scale,width,width*.22][pass];
+   ctx.strokeStyle=['#234960b0',['','#77bdca','#4fabc9','#3188b4'][g],'#b5edf5ae'][pass];ctx.stroke();
+  }
+ ctx.lineCap='round';
  }
  if(roads){
-  ctx.save();ctx.beginPath();
-  for(const [a,b] of routes)if(visible(a)||visible(b)){ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y)}
-  ctx.strokeStyle='#5c3f29bb';ctx.lineWidth=Math.max(.14,1.8/scale);ctx.stroke();
-  ctx.strokeStyle='#f6d395';ctx.lineWidth=Math.max(.07,.9/scale);ctx.setLineDash([.39,.19]);ctx.stroke();ctx.restore();
+  ctx.save();
+  for(const kind of [1,2]){
+   const stone=kind===2,width=Math.max(stone?.15:.09,(stone?1.9:1.1)/scale);
+   ctx.beginPath();
+   for(const [a,b,k] of routes)if(k===kind&&(visible(a)||visible(b))){
+    const bend=(a.shade-b.shade)*(stone?.08:.23);
+    ctx.moveTo(a.x,a.y);ctx.quadraticCurveTo((a.x+b.x)/2-(b.y-a.y)*bend,(a.y+b.y)/2+(b.x-a.x)*bend,b.x,b.y);
+   }
+   ctx.setLineDash([]);ctx.strokeStyle=stone?'#514b40':'#795438cc';ctx.lineWidth=width;ctx.stroke();
+   ctx.lineWidth=width*.62;ctx.strokeStyle=stone?'#e2d8b9':'#d1a46f';
+   if(!stone)ctx.setLineDash([.35,.16]);ctx.stroke();
+   if(stone&&scale>=10){ctx.setLineDash([.16,.07]);ctx.strokeStyle='#9d9787';ctx.lineWidth=width*.45;ctx.stroke()}
+  }
+  ctx.restore();
  }
  return image;
 }
@@ -312,8 +386,8 @@ function drawMarkers(visible,shown,holdings){
  }
  for(const m of markers){
   const {c,x,y}=m;
-  const mark=c.capital?'★':marks[c.rank];
-  ctx.font=`bold ${c.capital?21:[17,13,11][c.rank]}px serif`;ctx.lineWidth=3;ctx.strokeStyle='#241c23';ctx.fillStyle=c.realm?.color??wild;
+  const mark=c.castle?'♖':marks[c.rank];
+  ctx.font=`bold ${c.castle?18:[17,13,11][c.rank]}px serif`;ctx.lineWidth=3;ctx.strokeStyle='#241c23';ctx.fillStyle=c.realm?.color??wild;
   ctx.strokeText(mark,x,y);ctx.fillText(mark,x,y);
   if(!el('labels').checked||(layer===3&&!level))continue;
   const ty=y+17;

@@ -49,6 +49,13 @@ function check(template,sea='auto',seed='1736',w=192,h=112) {
     const {seaRoutes}=layRoutes(sites,cells),realms=settleRealms(sites,cells);
     nameWorld(land,sites,cultures,realms,terrainStream(42));
     assert(sites.length&&realms.length&&seaRoutes.length);
+    for(const r of realms){
+      assert(r.form&&!['伯爵领','法师领','商业共和国','商盟','城邦联盟','部落联盟'].includes(r.form));
+      assert.equal(r.meaning,r.root+r.form);
+      assert(r.phonetic.endsWith(r.form));
+      if(r.form==='联合王国')assert(r.seats.length>1);
+    }
+    for(const key of ['meaning','phonetic'])assert.equal(new Set(realms.map(r=>r[key])).size,realms.length);
     assert(sites.every(c=>c.meaning&&c.phonetic&&(!c.port||cells[c.haven].ocean)));
     for(const route of seaRoutes)assert(route.every(c=>c.ocean||c.port));
   }
