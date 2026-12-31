@@ -34,7 +34,7 @@ dialog{width:min(400px,92%);padding:32px}dialog::backdrop{background:#12091099;b
 <h1>Deus_vult</h1>
 <nav aria-label="主菜单">
 <button id="start">开始新游戏</button>
-<button id="atlas-open">地图生成（测试）</button>
+<button id="atlas-open">世界图志</button>
 <button id="resume">继续游戏</button>
 <button id="saves">存档界面</button>
 <button id="settings">设置界面</button>
@@ -44,7 +44,7 @@ dialog{width:min(400px,92%);padding:32px}dialog::backdrop{background:#12091099;b
 <header><button id="options">设置</button><button id="back">返回标题</button></header>
 <div id="box" role="button" tabindex="0" aria-label="推进对话"><b id="speaker"></b><span id="text"></span><span id="cue"></span></div>
 </section>
-<section id="atlas" hidden aria-label="地图生成测试">
+<section id="atlas" hidden aria-label="世界图志">
  <div class="tools">
   <button id="atlas-back">‹ 返回标题</button>
   <strong>世界图志</strong>
@@ -53,13 +53,29 @@ dialog{width:min(400px,92%);padding:32px}dialog::backdrop{background:#12091099;b
  </div>
  <div id="climateControls">
   <label>地图大小<select id="mapSize">
-   <option value="64x38">小型 64×38</option>
-   <option value="96x56">标准 96×56</option>
-   <option value="144x84">大型 144×84</option>
-   <option selected value="192x112">巨型 192×112</option>
-   <option value="264x154">超巨型 264×154</option>
+   <option selected value="192x112">小型 192×112</option>
+   <option value="240x140">中型 240×140</option>
+   <option value="300x175">大型 300×175</option>
+   <option value="360x210">超大 360×210</option>
   </select></label>
-  <label>海洋占比<select id="sea"><option value="0.60">60%</option><option selected value="0.71">71%</option><option value="0.80">80%</option></select></label>
+  <label>地形模板<select id="template">
+   <option value="random">随机模板</option>
+   <option value="volcano">火山岛</option>
+   <option value="highIsland">高岛</option>
+   <option value="lowIsland">低岛</option>
+   <option selected value="continents">多大陆</option>
+   <option value="archipelago">群岛</option>
+   <option value="atoll">环礁</option>
+   <option value="mediterranean">内海</option>
+   <option value="peninsula">半岛</option>
+   <option value="pangea">盘古整陆</option>
+   <option value="isthmus">地峡</option>
+   <option value="shattered">破碎诸岛</option>
+   <option value="taklamakan">内陆盆地</option>
+   <option value="oldWorld">旧大陆</option>
+   <option value="fractious">裂陆群岛</option>
+  </select></label>
+  <label>海洋占比<select id="sea"><option value="0.60">约 60%</option><option selected value="auto">模板默认</option><option value="0.80">约 80%</option></select></label>
   <label>气温<select id="heat"><option value="-8">寒冷</option><option selected value="0">标准</option><option value="8">炎热</option></select></label>
   <label>降水<select id="rain"><option value="0.55">干燥</option><option selected value="1">标准</option><option value="1.65">湿润</option></select></label>
  </div>
@@ -69,6 +85,7 @@ dialog{width:min(400px,92%);padding:32px}dialog::backdrop{background:#12091099;b
   <details id="mapKey" open><summary>图例与图层</summary>
    <div id="overlays">
     <label><input type="checkbox" checked id="roads">┄ 道路</label><label><input type="checkbox" checked id="rivers">≈ 河流</label>
+    <label><input type="checkbox" checked id="seaRoutes">〰 航线</label>
     <label><input type="checkbox" checked id="capitals">★ 首都</label><label><input type="checkbox" checked id="realmNames">政权名</label>
     <label><input type="checkbox" checked id="cities">◆ 城市</label><label><input type="checkbox" checked id="towns">■ 城镇</label>
     <label><input type="checkbox" checked id="villages">● 村庄</label><label><input type="checkbox" checked id="labels">文 地名</label>

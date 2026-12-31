@@ -46,3 +46,20 @@
 @media(max-width:560px){#climateControls{display:grid;grid-template-columns:auto auto;justify-content:space-evenly}#climateControls label{display:flex;align-items:center;justify-content:space-between}}
 #levels{gap:10px;box-shadow:none}#zoomSteps,#namesMode{display:flex;box-shadow:0 3px 10px #10151b66}
 @media(max-width:360px){#levels button{min-width:0;padding:7px 8px}}
+
+#climateControls{column-gap:clamp(6px,2vw,28px)}
+#readout{max-height:30dvh;overflow:auto}
+#mapKey{max-width:calc(100% - 84px)}
+@media(max-width:620px){
+ #stats{display:none}
+ #climateControls{display:flex;gap:4px 10px}
+ #climateControls select{max-width:26vw}
+ #seeds{flex-wrap:wrap}
+ #inspect{font-size:12px}
+}
+@media(max-height:480px){
+ #readout{max-height:20dvh;min-height:32px}
+ #zoom{flex-direction:row;bottom:4px}
+ #levels{top:4px}
+ #mapKey{bottom:4px;max-height:calc(100% - 42px)}
+}
