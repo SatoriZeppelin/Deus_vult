@@ -140,8 +140,8 @@ function inspect(){
  if(!c){panel.textContent='点选查看地貌与聚落 · 拖动平移 · 滚轮缩放';return}
  const position=`[${c.q+1}, ${c.r+1}]`;
  if(c.height<=0){
-  const type=c.lake?`湖泊（${c.landKind}）`:c.shallow?'浅海':'深海';
-  panel.textContent=`${position} ${type} · 水深 ${-c.height} 米`+(c.shipping&&!historical()?' · 航线':'');
+ const type=c.lake?`湖泊（${c.landKind} · ${c.endorheic?'内流':'外流'}）`:c.shallow?'浅海':'深海';
+  panel.textContent=[`${position} ${type}`,`水深 ${-c.height} 米`,c.currentKind,c.shipping&&!historical()?'航线':''].filter(Boolean).join(' · ');
   return;
  }
  if(layer===1){
@@ -163,7 +163,7 @@ function inspect(){
   k&&`${k.name}文化 · ${k.archetype} · ${k.custom}`,
   realm?`${realm.name} · ${realm.shared?'分权共都':'首都'} ${realm.seats.map(s=>s.name).join('、')}`:'无主之地',
   c.capital&&realm&&`辖境：${realm.cities} 城市 · ${realm.towns} 城镇 · ${realm.castles} 城堡 · ${realm.villages} 村庄`,
-  [c.type,c.relief,['','泥路','石路'][c.roadKind],['','溪流','河流','大河'][c.riverGrade],c.confluence?'河流交汇':'',`海拔 ${c.height} 米`].filter(Boolean).join(' · '),
+ [c.type,c.relief,c.basin?'构造盆地':'',c.pass?'山口':'',c.marineInfluence<-.18?'寒流沿岸':c.marineInfluence>.18?'暖流沿岸':'',['','泥路','石路'][c.roadKind],['','溪流','河流','大河'][c.riverGrade],c.dryEnd?'荒漠断流':'',c.confluence?'河流交汇':'',`海拔 ${c.height} 米`].filter(Boolean).join(' · '),
   `柯本 ${climateName(c.climate)} · 年均 ${c.temp}°C · 年降水 ${c.rain} mm`,
   `生长季 ${c.season} 天 · 肥力 ${c.fertility}%`
  ];
@@ -314,11 +314,11 @@ function makeChunk(x,y,unit,density,roads,rivers,shipping){
    if(!edge)return;
    const [a,b]=corners[i],[px,py]=corners[(i+1)%6];
    edge.moveTo(c.x+a,c.y+b);
-   if(rivers&&c.river&&c.down===n&&n.height<=0){
-    const gap=Math.min(.43,riverWidth(c,scale)*.64+.6/scale);
-    edge.lineTo(c.x+(a+px)/2+(a-px)*gap,c.y+(b+py)/2+(b-py)*gap);
-    edge.moveTo(c.x+(a+px)/2-(a-px)*gap,c.y+(b+py)/2-(b-py)*gap);
-   }
+  if(rivers&&c.river&&n.height<=0&&(c.down===n||c.lakeSources?.includes(n))){
+   const gap=Math.min(.43,riverWidth(c,scale)*.64+.6/scale);
+   edge.lineTo(c.x+(a+px)/2+(a-px)*gap,c.y+(b+py)/2+(b-py)*gap);
+   edge.moveTo(c.x+(a+px)/2-(a-px)*gap,c.y+(b+py)/2-(b-py)*gap);
+  }
    edge.lineTo(c.x+px,c.y+py);
   });
   ctx.restore();
@@ -345,21 +345,26 @@ function makeChunk(x,y,unit,density,roads,rivers,shipping){
  ctx.lineCap='round';
  if(rivers){
   // Shared midpoints make adjoining bends tangent; tributaries meet on the same outlet.
-  for(const pass of [0,1,2])for(const c of cells)if(c.river){
-   const d=c.down,g=c.riverGrade;
-   if(pass===2&&(g===1||scale<6))continue;
-   const width=riverWidth(c,scale),mouth=d.height<=0;
-   const end={x:(c.x+d.x)/2,y:(c.y+d.y)/2};
-   ctx.lineCap=mouth?'butt':'round';
-   const upstream=c.near.filter(n=>n?.river&&n.down===c);
-   ctx.beginPath();
-   if(!upstream.length){ctx.moveTo(c.x,c.y);ctx.lineTo(end.x,end.y)}
-   for(const n of upstream){
-    ctx.moveTo((n.x+c.x)/2,(n.y+c.y)/2);ctx.quadraticCurveTo(c.x,c.y,end.x,end.y);
-   }
-   ctx.lineWidth=[width*1.28+.55/scale,width,width*.22][pass];
-   ctx.strokeStyle=['#234960b0',['','#77bdca','#4fabc9','#3188b4'][g],'#b5edf5ae'][pass];ctx.stroke();
+ for(const pass of [0,1,2])for(const c of cells)if(c.river){
+  const d=c.down,g=c.riverGrade;
+  if(pass===2&&(g===1||scale<6))continue;
+  const mouth=d.height<=0,dry=!!c.dryEnd;
+  const width=riverWidth(c,scale)*(dry?.82:1);
+  const end=dry?{x:c.x+(d.x-c.x)*.22,y:c.y+(d.y-c.y)*.22}:{x:(c.x+d.x)/2,y:(c.y+d.y)/2};
+  ctx.lineCap=mouth?'butt':'round';
+  const upstream=c.near.filter(n=>n?.river&&n.down===c);
+  if(c.lakeSources)for(const src of c.lakeSources)upstream.push(src);
+  ctx.beginPath();
+  if(!upstream.length){
+   const start=dry?{x:c.x-(d.x-c.x)*.16,y:c.y-(d.y-c.y)*.16}:c;
+   ctx.moveTo(start.x,start.y);ctx.lineTo(end.x,end.y);
   }
+  for(const n of upstream){
+   ctx.moveTo((n.x+c.x)/2,(n.y+c.y)/2);ctx.quadraticCurveTo(c.x,c.y,end.x,end.y);
+  }
+  ctx.lineWidth=[width*1.28+.55/scale,width,width*.22][pass];
+  ctx.strokeStyle=['#234960b0',['','#77bdca','#4fabc9','#3188b4'][g],'#b5edf5ae'][pass];ctx.stroke();
+ }
  ctx.lineCap='round';
  }
  if(roads){

@@ -51,7 +51,7 @@ function evolveCultures(cells,sites,random,network,powerRandom=random){
  for(const c of land)if(c.ruralPop&&!islands.has(c.featureId))hub(c);
  const friction=Float32Array.from(cells,()=>.6+random()*.95);
  const cost=(c,n)=>n.height<=0?Infinity:friction[n.id]*(1+Math.abs(n.height-c.height)/300+
-  (n.relief==='山脉'?3:0)+(c.type!==n.type?.65:0))*(c.river&&n.river?.42:c.road&&n.road?.55:1);
+  (n.relief==='山脉'?(n.pass?.8:3):0)+(c.type!==n.type?.65:0))*(c.river&&n.river?.42:c.road&&n.road?.55:1);
  const owner=spreadInfluence(cells,nodes.map(p=>[p.c,p.id]),cost);
  const edges=new Map();
  function link(a,b,d,sea=false){

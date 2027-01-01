@@ -825,6 +825,59 @@ function terrainField(size,random){
     contribution(i+1,j+1,x-1+2*unskew,y-1+2*unskew));
   };
  }
+// Subsidence between uplands; leave coasts, ridges and passes intact.
+function formBasins(land,scale,random){
+ const candidates=[],centers=[],radius=7*scale;
+ for(const c of land){
+  if(c.coastDist<4*scale||c.ridge||c.height<160||c.height>1400)continue;
+  let high=0;
+  for(let k=0;k<6;k++){
+   let p=c;
+   for(let j=0;j<Math.round(4*scale);j++)p=p?.near[k];
+   if(p?.height>c.height+150)high++;
+  }
+  if(high>=3)candidates.push({c,score:high+random()+c.coastDist/(12*scale)});
+ }
+ for(const {c} of candidates.sort((a,b)=>b.score-a.score)){
+  if(centers.some(p=>Math.hypot(p.x-c.x,p.y-c.y)<radius*5))continue;
+  centers.push(c);
+  const angle=random()*Math.PI,cos=Math.cos(angle),sin=Math.sin(angle);
+  for(const p of land){
+   if(p.coast||p.ridge||p.featureId!==c.featureId)continue;
+   const x=(p.x-c.x)/radius,y=(p.y-c.y)/radius;
+   const d=Math.hypot(x*cos+y*sin,1.4*(y*cos-x*sin));
+   if(d>=1.4)continue;
+   const sink=Math.max(0,1-d*d)**2,rim=Math.max(0,1-Math.abs(d-1)/.4);
+   p.height=Math.max(4,Math.round(p.height*(1-.65*sink)+120*rim));
+   p.basin=d<.85;
+  }
+ }
+}
+// Coastal boundary currents: equatorward along western shores, poleward along eastern ones.
+function coastalCurrents(cells,scale){
+ const reach=Math.ceil(6*scale);
+ function shore(c,k){
+  for(let i=0;i<reach;i++){
+   c=c.near[k];
+   if(!c||c.lake)return 0;
+   if(!c.ocean)return 1-i/reach;
+  }
+  return 0;
+ }
+ for(const c of cells)if(c.ocean&&-c.coastDist<=reach){
+  const east=shore(c,1)+.5*(shore(c,0)+shore(c,2));
+  const west=shore(c,4)+.5*(shore(c,3)+shore(c,5));
+  const facing=Math.max(-1,Math.min(1,west-east));
+  const belt=facing<0 ? .33 : .44;
+  c.current=facing*Math.exp(-(((c.lat-belt)/.23)**2));
+  if(Math.abs(c.current)<.08)c.current=0;
+  else c.currentKind=c.current<0?'寒流':'暖流';
+ }
+ for(const c of cells)if(c.harbor){
+  const anomaly=c.near.reduce((s,n)=>s+(n?.ocean?n.current:0),0)/c.harbor;
+  c.marineInfluence=anomaly;
+ }
+}
 function geography(cols, rows, random, {sea='auto', heat=0, rain=1, template='continents'}={}) {
  const clamp=(x,a,b)=>Math.max(a,Math.min(x,b));
  const seed=random()*4294967296>>>0;
@@ -833,8 +886,8 @@ function geography(cols, rows, random, {sea='auto', heat=0, rain=1, template='co
   const q=id%cols,r=Math.floor(id/cols);
   return {id,q,r,x:(q+(r%2)*.5+.5)*Math.sqrt(3),y:1+r*1.5,lat:Math.abs((r+.5)/rows*2-1),
    shade:random(),near:null,h:0,ocean:false,lake:false,shallow:false,featureId:0,landKind:'',
-   coastDist:0,coast:false,haven:null,harbor:0,height:0,relief:'',temp:0,rain:0,flux:0,flow:0,
-   river:false,riverGrade:0,confluence:0,water:false,down:null,spill:0,suitability:0,ruralPop:0,road:false,roadKind:0,port:false};
+   coastDist:0,coast:false,haven:null,harbor:0,height:0,relief:'',temp:0,rain:0,flux:0,flow:0,basin:false,current:0,currentKind:'',evapotranspiration:0,
+   river:false,riverGrade:0,confluence:0,water:false,down:null,spill:0,lakeSources:null,dryEnd:false,endorheic:false,suitability:0,ruralPop:0,road:false,roadKind:0,port:false};
  });
  for(const c of cells){
   const i=c.id,k=c.r%2,left=c.q>0,right=c.q<cols-1;
@@ -847,26 +900,33 @@ function geography(cols, rows, random, {sea='auto', heat=0, rain=1, template='co
   const h=c.h;
   if(!c.ocean)c.height=h>=SEA_LEVEL?(h-18)**2:h?Math.round((h-20)/h*50):-990;
   c.water=c.lake;
-  c.relief=c.height>2000?'山脉':c.height>950?'丘陵':'平原';
-  c.temp=Math.round(30-51*c.lat**1.55+heat+4*wind(c.q,c.r)-Math.max(0,c.height)*.006);
  }
  const land=cells.filter(c=>c.height>0),size=cells.length,edges=land.length*6;
+ formBasins(land,scale,terrainStream(seed^0x62617369));
+ coastalCurrents(cells,scale);
+ for(const c of cells){
+  c.relief=c.height>2000?'山脉':c.height>950?'丘陵':'平原';
+  c.temp=Math.round(30-51*c.lat**1.55+heat+4*wind(c.q,c.r)-Math.max(0,c.height)*.006+2*(c.marineInfluence||0));
+ }
  const from=new Int32Array(edges),carry=new Float32Array(edges),wet=new Float32Array(edges);
  const recycle=new Float32Array(size),decay=.954**(1/scale);
+ const rates={冰原:0,苔原:.009,荒漠:.004,旱草原:.014,草原:.021,针叶林:.026,阔叶林:.03,雨林:.034,湿地:.039};
  function seasonalRain(season){
   let vapor=new Float32Array(size+1).fill(1),next=vapor.slice(),edge=0;
   const result=new Float32Array(size);
   for(const c of land){
    const i=c.id,lat=1-2*(c.r+.5)/rows,summer=lat*season>0?1:-1;
    const belt=Math.abs(lat-.085*season+.09*wind(c.q,c.r));
+   recycle[i]=(c.type ? c.evapotranspiration : .023)/scale*clamp((c.temp+9+summer*6)/30,0,1);
    const west=clamp((belt-.28)/.16,0,1)*clamp((.85-belt)/.16,0,1);
    const monsoon=summer*Math.max(0,1-c.lat/.64)*1.7;
    vapor[i]=0;
    // Warm moist soils return more water through vegetation. Water cells stay saturated.
-   recycle[i]=.023/scale*clamp((c.temp+9+summer*6)/30,0,1);
    const dry=.73-.1*humidity(c.q,c.r);
    result[i]=1650*rain*(1+.64*Math.exp(-((belt/.17)**2))-dry*Math.exp(-(((belt-.34)/.15)**2)))
     *(1+.27*humidity(c.q,c.r)+.17*localMoisture(c.q,c.r));
+   const marine=c.marineInfluence||0;
+   result[i]*=1+marine*(marine<0 ? .68 : .24);
    let total=0;
    for(let k=0;k<6;k++,edge++){
     const n=c.near[k],lift=clamp((c.height-Math.max(0,n?.height||0))/1800,0,1);
@@ -895,55 +955,153 @@ function geography(cols, rows, random, {sea='auto', heat=0, rain=1, template='co
   }
   return result;
  }
- const jan=seasonalRain(-1),jul=seasonalRain(1);
- const heap=new CellHeap(size),order=new Int32Array(land.length),largestFlow=new Float64Array(size);
- for(const c of land){
-  c.rain=Math.round((jan[c.id]+jul[c.id])/2);
-  c.flux=c.rain/1200;
-  if(c.coast){
-   c.spill=c.height;c.down=c.near.find(n=>n?.height<=0);heap.offer(c.id,c.spill);
+ // First estimate land cover, then feed its moisture back into both seasons.
+function climatePass(){
+for(const c of cells){
+ c.confluence=0;c.flux=0;c.flow=0;c.river=false;c.riverGrade=0;
+ c.down=null;c.spill=0;c.lakeSources=null;c.dryEnd=false;c.endorheic=false;
+}
+const jan=seasonalRain(-1),jul=seasonalRain(1);
+const lakes=new Map();
+for(const c of cells)if(c.lake){
+ let L=lakes.get(c.featureId);
+ if(!L){L={id:c.featureId,cells:[],shores:new Set(),minShore:Infinity,outlet:null,outletLake:null,spill:Infinity,blocked:false,inflow:0,outflow:0,surfaceNet:0,visited:false};lakes.set(c.featureId,L)}
+ L.cells.push(c);
+ for(const n of c.near)if(n&&n.height>0){
+  L.shores.add(n);
+  if(n.height<L.minShore)L.minShore=n.height;
+ }
+}
+const heap=new CellHeap(size),order=new Int32Array(land.length),popped=new Uint8Array(size),largestFlow=new Float64Array(size);
+const cycle=Array.from({length:12},(_,i)=>Math.cos(i*Math.PI/6));
+for(const c of land){
+ c.rain=Math.round((jan[c.id]+jul[c.id])/2);
+ c.flux=c.rain/1200;
+ // Synthetic monthly normals, January first. Coastal sites have milder winters.
+ const amplitude=(2+21*c.lat)*(c.coast?.68:1);
+ const sign=c.r<rows/2?-1:1;
+ const wetSeason=(jan[c.id]-jul[c.id])/Math.max(1,jan[c.id]+jul[c.id]);
+ c.monthTemp=cycle.map(v=>c.temp+amplitude*sign*v);
+ c.monthRain=cycle.map(v=>c.rain/12*(1+wetSeason*v));
+ c.climate=koppen(c.monthTemp,c.monthRain,c.r<rows/2);
+ if(c.harbor){
+  c.spill=c.height;c.down=c.near.find(n=>n?.ocean);heap.offer(c.id,c.spill);
+ }
+}
+if(!heap.length&&land.length){
+ let outlet=land[0];
+ for(const c of land)if(c.height<outlet.height&&c.near.includes(null))outlet=c;
+ outlet.spill=outlet.height;heap.offer(outlet.id,outlet.spill);
+}
+let count=0;
+const lakeByOutlet=new Map();
+while(heap.length){
+ const c=cells[heap.pop()];
+ popped[c.id]=1;order[count++]=c.id;
+ for(const n of c.near){
+  if(!n)continue;
+  if(n.height>0){
+   if(!popped[n.id]){
+    const nv=Math.max(c.spill,n.height);
+    if(nv<heap.cost[n.id]){n.spill=nv;n.down=c;heap.offer(n.id,nv)}
+   }
+  }else if(n.lake){
+   const L=lakes.get(n.featureId);
+   if(!L.visited){
+    L.visited=true;L.outlet=c;L.outletLake=n;L.spill=c.spill;
+    let cur=c,barrier=c.height,crossedRidge=false,crossedMtn=false;
+    while(cur&&cur.height>0){
+     if(cur.height>barrier)barrier=cur.height;
+     if(cur.ridge)crossedRidge=true;
+     if(cur.relief==='山脉')crossedMtn=true;
+     cur=cur.down;
+    }
+    const rise=barrier-L.minShore;
+    L.blocked=crossedMtn||(crossedRidge&&rise>=700)||rise>=950;
+    if(!lakeByOutlet.has(c.id))lakeByOutlet.set(c.id,[]);
+    lakeByOutlet.get(c.id).push(L);
+    for(const s of L.shores){
+     if(s===c||popped[s.id])continue;
+     const nv=Math.max(c.spill,s.height);
+     if(nv<=heap.cost[s.id]){
+      s.spill=nv;s.down=s.near.find(x=>x?.lake&&x.featureId===L.id);heap.offer(s.id,nv);
+     }
+    }
+   }
   }
  }
- if(!heap.length&&land.length){
-  let outlet=land[0];
-  for(const c of land)if(c.height<outlet.height&&c.near.includes(null))outlet=c;
-  outlet.spill=outlet.height;heap.offer(outlet.id,outlet.spill);
- }
- let count=0;
- while(heap.length){
-  const c=cells[heap.pop()];order[count++]=c.id;
-  for(const n of c.near)if(n?.height>0&&heap.cost[n.id]===Infinity){
-   n.spill=Math.max(c.spill,n.height);n.down=c;heap.offer(n.id,n.spill);
+}
+for(const L of lakes.values()){
+ let rSum=0,tSum=0,n=0;
+ for(const s of L.shores){rSum+=s.rain;tSum+=s.temp;n++}
+ const avgRain=n?rSum/n:0,avgTemp=n?tSum/n:10;
+ const lakeRain=L.cells.length*(avgRain/1200);
+ const lakeEvap=L.cells.length*Math.max(.05,(avgTemp+10)/35*(avgRain<350?.9:.25));
+ L.surfaceNet=lakeRain-lakeEvap;
+}
+while(count){
+ const c=cells[order[--count]],d=c.down,zone=c.climate;
+ const outs=lakeByOutlet.get(c.id);
+ if(outs){
+  for(const L of outs){
+   if(L.blocked)continue;
+   let out=Math.max(0,L.inflow+L.surfaceNet);
+   if(out>=3&&!zone.startsWith('BW'))out=Math.max(out,15);
+   L.outflow=out;
+   if(out>0){
+    c.flux+=out;
+    if(out>=15){
+     c.confluence+=Math.min(largestFlow[c.id],out);
+     largestFlow[c.id]=Math.max(largestFlow[c.id],out);
+     (c.lakeSources??=[]).push(L.outletLake);
+    }
+   }
   }
  }
- const cycle=Array.from({length:12},(_,i)=>Math.cos(i*Math.PI/6));
- while(count){
-  const c=cells[order[--count]],d=c.down;
-  if(d)d.flux+=c.flux;
-  c.flow=c.flux;c.river=!!d&&c.flux>=15;
-  if(c.river)c.riverGrade=c.flow>=105?3:c.flow>=42?2:1;
-  if(c.river){
-   d.confluence+=Math.min(largestFlow[d.id],c.flux);
-   largestFlow[d.id]=Math.max(largestFlow[d.id],c.flux);
-  }
-  c.water=c.river||c.near.some(n=>n?.lake);
-  const irrigation=c.near.some(n=>n?.lake)?350:c.riverGrade*160;
-  const t=c.temp,m=c.rain+irrigation;
-  // Synthetic monthly normals, January first. Coastal sites have milder winters.
-  const amplitude=(2+21*c.lat)*(c.coast?.68:1);
-  const sign=c.r<rows/2?-1:1;
-  const wetSeason=(jan[c.id]-jul[c.id])/Math.max(1,jan[c.id]+jul[c.id]);
-  c.monthTemp=cycle.map(v=>t+amplitude*sign*v);
-  c.monthRain=cycle.map(v=>c.rain/12*(1+wetSeason*v));
-  c.climate=koppen(c.monthTemp,c.monthRain,c.r<rows/2);
-  const zone=c.climate;
-  c.oasis=zone.startsWith('BW')&&irrigation>=320&&m>440;
-  c.type=zone==='EF'?'冰原':zone==='ET'?'苔原':c.oasis?'草原':zone.startsWith('BW')?'荒漠':zone.startsWith('BS')?'旱草原':
-   zone==='Af'||zone==='Am'?'雨林':m>1550&&c.height<300?'湿地':zone==='Aw'?'草原':
-   zone.startsWith('D')&&t<7?'针叶林':m>950?'阔叶林':'草原';
-  c.season=Math.round(365*Math.acos(clamp((6-t)/amplitude,-1,1))/Math.PI);
-  c.fertility=Math.round(100*clamp(m/1050,0,1)*clamp(1-c.height/3800,0,1)*(c.type==='湿地'?.65:1));
+ let flow=c.flux;
+ if(zone.startsWith('BW')){
+  const hot=zone==='BWh';
+  const loss=(hot?3.5:2.24)+flow*(hot?.125:.075);
+  flow=Math.max(0,flow-loss);
  }
+ c.flow=c.flux=flow;c.river=!!d&&flow>=15;
+ if(c.river)c.riverGrade=flow>=105?3:flow>=42?2:1;
+ else{c.confluence=0;c.lakeSources=null}
+ if(d){
+  if(d.lake){
+   const L=lakes.get(d.featureId);
+   L.inflow+=flow;d.flux+=flow;
+  }else if(d.height>0){
+   d.flux+=flow;
+   if(c.river){
+    d.confluence+=Math.min(largestFlow[d.id],flow);
+    largestFlow[d.id]=Math.max(largestFlow[d.id],flow);
+   }
+  }else{
+   d.flux+=flow;
+  }
+ }
+ c.water=c.river||c.near.some(n=>n?.lake);
+ const irrigation=c.near.some(n=>n?.lake)?350:c.riverGrade*160;
+ const retention=c.basin?Math.min(140,(c.spill-c.height)*.6,c.rain*.25):0;
+ const t=c.temp,m=c.rain+irrigation+retention;
+ const amplitude=(2+21*c.lat)*(c.coast?.68:1);
+ c.oasis=zone.startsWith('BW')&&irrigation>=320&&m>440;
+ c.type=zone==='EF'?'冰原':zone==='ET'?'苔原':c.oasis?'草原':zone.startsWith('BW')?'荒漠':zone.startsWith('BS')?'旱草原':
+  zone==='Af'||zone==='Am'?'雨林':m>1550&&c.height<300?'湿地':zone==='Aw'?'草原':
+  zone.startsWith('D')&&t<7?'针叶林':m>950?'阔叶林':'草原';
+ c.evapotranspiration=rates[c.type];
+ c.season=Math.round(365*Math.acos(clamp((6-t)/amplitude,-1,1))/Math.PI);
+ c.fertility=Math.round(100*clamp(m/1050,0,1)*clamp(1-c.height/3800,0,1)*(c.type==='湿地'?.65:1));
+}
+for(const c of land)if(c.river&&c.down?.height>0&&!c.down.river)c.dryEnd=true;
+for(const L of lakes.values()){
+ const endorheic=L.blocked||!L.outlet?.river||!(L.outlet.lakeSources?.includes(L.outletLake));
+ for(const p of L.cells)p.endorheic=endorheic;
+}
+}
+ climatePass();
+ climatePass();
  return cells;
 }
 

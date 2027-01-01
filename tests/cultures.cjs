@@ -28,7 +28,8 @@ for(const size of ['192x112','240x140','300x175','360x210','192x112']){
  const {cultures:k,cells,sites,scale,cx,cy,routes}=api.state();
  assert(cells.every(c=>c.road===(c.roadKind>0)&&c.river===(c.riverGrade>0)));
  assert(sites.every(c=>!c.port||c.rank<2&&cells[c.haven].ocean));
- for(const c of cells)if(c.river&&c.down.river)assert(c.riverGrade<=c.down.riverGrade);
+ for(const c of cells)if(c.river&&c.down.river&&!c.down.climate.startsWith('BW'))assert(c.riverGrade<=c.down.riverGrade);
+ assert(cells.every(c=>!c.dryEnd||(c.river&&c.down?.height>0&&!c.down.river&&c.down.climate.startsWith('BW'))));
  for(const [a,b,kind] of routes){
   if(a.river===b.river||Math.max(a.riverGrade,b.riverGrade)<2)continue;
   assert(kind===2||a.population&&a.rank<2||b.population&&b.rank<2);

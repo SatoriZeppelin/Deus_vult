@@ -189,7 +189,7 @@ function settleRealms(sites,cells,cultures=[],random=terrainStream(cells.length)
   const autonomy=seat.castle ? .78-.2*power : (seat.port ? .55 : .32)*(1-.75*power);
   if(seat.rank&&realms.length&&random()>autonomy)continue;
   const i=realms.length,color=`hsl(${(i*137.508)%360} ${48+i%4*5}% ${53+i%3*7}%)`;
-  const reach=seat.castle?10+random()*3:(seat.rank?10:22)*(1+random()*.65)*(1+.48*power);
+  const reach=seat.castle?12+random()*4:(seat.rank?10:22)*(1+random()*.65)*(1+.48*power);
   const r={core,seats:[seat],color,shared:false,reach,imperial:false};
   seat.capital=true;realms.push(r);local.push(r);byCulture.set(core,local);
  }
@@ -199,7 +199,8 @@ function settleRealms(sites,cells,cultures=[],random=terrainStream(cells.length)
    if(n.ocean)return scale*(n.shipping===2?1.15:n.shipping?1.6:n.shallow?4:10);
    if(n.lake)return 6*scale;
    const seat=r.seats[0],home=branches[seat.id],branch=branches[n.id];
-   const terrain=1+(n.relief==='山脉'?5:n.relief==='丘陵'?1:0)+(n.suitability?0:2);
+   const relief=n.relief==='山脉'?5:n.relief==='丘陵'?1:0;
+   const terrain=(1+relief+(n.suitability?0:2))*(n.pass ? .55 : 1);
    const river=n.river&&!c.river?Math.min(4,Math.sqrt(n.flux/20)):0;
    let barrier=0;
    if(main(n)!=null&&main(n)!==r.core){
@@ -290,7 +291,8 @@ function connectSites(starts,cells,kind,mode='local'){
    const bridge=crossing>=2?((c.rank<2&&c.population||n.rank<2&&n.population)?1:crossing*3):crossing;
    const border=c.realm!==n.realm;
    if(border&&mode!=='trade')continue;
-   const step=(1+Math.abs(n.height-c.height)/460+bridge+
+   const pass=(c.pass||n.pass)?.5:0;
+   const step=(1+Math.abs(n.height-c.height)/460+bridge-pass+
     (n.type==='湿地'||c.type==='湿地'?1:0)+(n.relief==='山脉'||c.relief==='山脉'?3:0))*(n.road&&c.road ? .35 : 1);
    if(border){
     if(heap.pos[j]===-1&&owner[j]>=0&&cost+step+heap.cost[j]<=22)links.push({a:id,b:j,cost:cost+step+heap.cost[j]});
